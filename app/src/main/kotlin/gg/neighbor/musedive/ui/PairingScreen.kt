@@ -208,7 +208,16 @@ fun PairingScreen(resumes: Int = 0, onBack: () -> Unit) {
                 BlePairingPeripheral.Stage.FINALIZING -> "認証が完了しました。接続を開始しています…"
             }
             is BlePairingPeripheral.State.Paired -> "ペアリングが完了し、接続を開始しました（${state.vmName}）"
-            is BlePairingPeripheral.State.Failed -> if (problem == null) "ペアリングが止まりました（${state.reason}）" else null
+            is BlePairingPeripheral.State.Failed -> if (problem == null) {
+                val hint = when {
+                    state.reason.startsWith("muse_auth_") -> "Muse サーバーが認証を拒否しました。SDK トークンが最新か確認してもう一度試してください"
+                    state.reason.startsWith("muse_network_") || state.reason == "muse_check_timeout" ->
+                        "Muse サーバーへ接続できませんでした。この端末の Wi-Fi / モバイル通信を確認してください"
+                    state.reason == "storage_failed" -> "トークンの保存に失敗しました。アプリを再起動してもう一度試してください"
+                    else -> null
+                }
+                if (hint != null) "$hint（${state.reason}）" else "ペアリングが止まりました（${state.reason}）"
+            } else null
             else -> null
         }
         if (statusMessage != null) {

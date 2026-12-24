@@ -26,11 +26,14 @@ import gg.neighbor.musedive.core.muse.MusePairingRecord
 import gg.neighbor.musedive.core.muse.MusePairingSession
 import gg.neighbor.musedive.core.pairing.PairingCheck
 import gg.neighbor.musedive.core.pairing.PairingResponder
+import gg.neighbor.musedive.link.MuseClient
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.link.OkHttpMuseHttp
 import gg.neighbor.musedive.museDive
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +41,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * This phone as a Muse gadget over Bluetooth, for a Muse app on another device (DESIGN.md 10.2): the SDK's setup
@@ -297,36 +301,72 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
 
     private fun provisioned(record: MusePairingRecord) = scope.launch {
         if (state.value !is State.Paired) state.value = State.Connected(Stage.PROVISIONING)
-        when (val checked = PairingCheck.verify(record, BuildConfig.VERSION_NAME, PairingCheck.retryReads(OkHttpMuseHttp()))) {
-            is PairingCheck.Result.Ok -> {
-                val saved = runCatching { context.museDive.pairing.save(checked.record) }.isSuccess
-                if (saved) {
-                    state.value = State.Connected(Stage.FINALIZING)
-                    send(synchronized(lock) { responder.verified(true) })
-                    val link = MuseLinkService.instance
-                    if (link != null) {
-                        link.restartLink()
-                    } else if (context.museDive.prefs.agreed.value) {
-                        MuseLinkService.start(context)
+        val lastNetError = AtomicReference<String?>(null)
+        val http = PairingCheck.retryReads(
+            OkHttpMuseHttp(
+                client = MuseClient.pairingOkHttp,
+                onNetworkError = { err -> lastNetError.set(err.javaClass.simpleName) },
+            ),
+        )
+        try {
+            val checked = withTimeoutOrNull(VERIFY_TIMEOUT_MS) {
+                PairingCheck.verify(record, BuildConfig.VERSION_NAME, http)
+            }
+            when (checked) {
+                is PairingCheck.Result.Ok -> {
+                    val saved = runCatching { context.museDive.pairing.save(checked.record) }.isSuccess
+                    if (saved) {
+                        state.value = State.Connected(Stage.FINALIZING)
+                        send(synchronized(lock) { responder.verified(true) })
+                        val link = MuseLinkService.instance
+                        if (link != null) {
+                            link.restartLink()
+                        } else if (context.museDive.prefs.agreed.value) {
+                            MuseLinkService.start(context)
+                        }
+                        state.value = State.Paired(checked.vmName)
+                        waitForFlush()
+                        delay(POST_FLUSH_MS)
+                        stop()
+                    } else {
+                        send(synchronized(lock) { responder.storageFailed() })
+                        waitForFlush(ERROR_LINGER_MS)
+                        stop(State.Failed("storage_failed"))
                     }
-                    state.value = State.Paired(checked.vmName)
-                    waitForFlush()
-                    delay(POST_FLUSH_MS)
-                    stop()
-                } else {
-                    send(synchronized(lock) { responder.storageFailed() })
+                }
+                is PairingCheck.Result.AuthFailed -> {
+                    checked.rotated?.let { runCatching { context.museDive.pairing.save(it) } }
+                    send(synchronized(lock) { responder.verified(false) })
+                    waitForFlush(ERROR_LINGER_MS)
+                    val detail = checked.detail.ifEmpty { "unknown" }
+                    stop(State.Failed("muse_auth_$detail"))
+                }
+                is PairingCheck.Result.NoNetwork -> {
+                    checked.rotated?.let { runCatching { context.museDive.pairing.save(it) } }
+                    send(synchronized(lock) { responder.verified(false) })
+                    waitForFlush(ERROR_LINGER_MS)
+                    val err = lastNetError.get()
+                    val detail = listOfNotNull(checked.detail.ifEmpty { null }, err).joinToString("_").ifEmpty { "network" }
+                    stop(State.Failed("muse_network_$detail"))
+                }
+                null -> {
+                    send(synchronized(lock) { responder.verified(false) })
+                    waitForFlush(ERROR_LINGER_MS)
+                    stop(State.Failed("muse_check_timeout"))
                 }
             }
-            else -> {
-                checked.rotated?.let { runCatching { context.museDive.pairing.save(it) } }
-                send(synchronized(lock) { responder.verified(false) })
-            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            send(synchronized(lock) { responder.verified(false) })
+            waitForFlush(ERROR_LINGER_MS)
+            stop(State.Failed("verify_${e.javaClass.simpleName}"))
         }
     }
 
-    private suspend fun waitForFlush() {
+    private suspend fun waitForFlush(maxMs: Long = LINGER_MS) {
         var waited = 0L
-        while (waited < LINGER_MS) {
+        while (waited < maxMs) {
             val busy = synchronized(lock) { !stopped && (queue.isNotEmpty() || sending) }
             if (!busy) break
             delay(FLUSH_POLL_MS)
@@ -396,6 +436,8 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
         const val TIMEOUT_MS = 10 * 60 * 1000L
         /** Waits for pending TX notifications before tearing down the GATT server. */
         const val LINGER_MS = 5_000L
+        const val ERROR_LINGER_MS = 1_500L
+        const val VERIFY_TIMEOUT_MS = 20_000L
         const val FLUSH_POLL_MS = 100L
         /** Keeps the server open briefly after flush so the Muse app processes auth_ok. */
         const val POST_FLUSH_MS = 1_500L

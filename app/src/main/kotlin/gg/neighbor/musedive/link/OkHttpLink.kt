@@ -30,10 +30,19 @@ import okio.ByteString.Companion.toByteString
 object MuseClient {
     val okHttp: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             // Replaces the iPhone's ping task: keeps NAT and the VM's idle timer from closing a quiet link.
-            .pingInterval(15, TimeUnit.SECONDS)
+            .pingInterval(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** Short-timeout REST client used during BLE pairing so verification finishes before the Muse app times out. */
+    val pairingOkHttp: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
             .build()
     }
 }

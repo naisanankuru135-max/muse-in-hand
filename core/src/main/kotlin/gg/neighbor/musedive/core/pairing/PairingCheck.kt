@@ -20,8 +20,8 @@ object PairingCheck {
 
         /** [record] carries rotated tokens when a refresh was needed; [vmName] is shown to the owner. */
         data class Ok(val record: MusePairingRecord, val vmName: String, override val rotated: MusePairingRecord? = null) : Result()
-        data class AuthFailed(override val rotated: MusePairingRecord? = null) : Result()
-        data class NoNetwork(override val rotated: MusePairingRecord? = null) : Result()
+        data class AuthFailed(override val rotated: MusePairingRecord? = null, val detail: String = "") : Result()
+        data class NoNetwork(override val rotated: MusePairingRecord? = null, val detail: String = "") : Result()
     }
 
     // A transient failure after Bluetooth setup must not replay a single-use refresh.
@@ -42,21 +42,23 @@ object PairingCheck {
         val agent = MuseApi.userAgent(appVersion)
         var current = record
         var rotated: MusePairingRecord? = null
-        var reply = http.send(MuseApi.fetchVmsRequest(current, agent)) ?: return Result.NoNetwork()
+        var reply = http.send(MuseApi.fetchVmsRequest(current, agent)) ?: return Result.NoNetwork(detail = "fetch_vms_no_reply")
         if (reply.status == 401) {
-            when (val verdict = RefreshVerdict.of(http.send(MuseApi.refreshRequest(current, agent)))) {
+            val refreshReply = http.send(MuseApi.refreshRequest(current, agent))
+            when (val verdict = RefreshVerdict.of(refreshReply)) {
                 is RefreshVerdict.Rotated -> {
                     current = current.copy(accessToken = verdict.accessToken, refreshToken = verdict.refreshToken)
                     rotated = current
                 }
-                RefreshVerdict.Refused -> return Result.AuthFailed()
-                RefreshVerdict.NoAnswer -> return Result.NoNetwork()
+                RefreshVerdict.Refused -> return Result.AuthFailed(detail = "refresh_refused_${refreshReply?.status ?: "parse"}")
+                RefreshVerdict.NoAnswer -> return Result.NoNetwork(detail = "refresh_no_answer_${refreshReply?.status ?: "net"}")
             }
-            reply = http.send(MuseApi.fetchVmsRequest(current, agent)) ?: return Result.NoNetwork(rotated)
+            reply = http.send(MuseApi.fetchVmsRequest(current, agent)) ?: return Result.NoNetwork(rotated, detail = "fetch_vms_after_refresh_no_reply")
         }
-        if (reply.status != 200) return Result.AuthFailed(rotated)
+        if (reply.status != 200) return Result.AuthFailed(rotated, detail = "fetch_vms_http_${reply.status}")
         val vms = MuseApi.parseVms(reply.body).orEmpty()
-        val vm = MuseVmSelector.select(vms, current.preferredVmId)?.first ?: return Result.AuthFailed(rotated)
+        val vm = MuseVmSelector.select(vms, current.preferredVmId)?.first
+            ?: return Result.AuthFailed(rotated, detail = if (vms.isEmpty()) "empty_vm_list" else "no_matching_vm")
         return Result.Ok(current, vm.vmName.ifEmpty { vm.vmId }, rotated)
     }
 }
