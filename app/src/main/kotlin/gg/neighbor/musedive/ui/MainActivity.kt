@@ -122,7 +122,7 @@ private fun Root(resumes: Int) {
             onOpenAuditLogs = { screen = Screen.AUDIT_LOGS },
             onOpenOppoCheck = { screen = Screen.OPPO_CHECK },
         )
-        Screen.PAIRING -> PairingScreen(onBack = { screen = returnTo })
+        Screen.PAIRING -> PairingScreen(resumes = resumes, onBack = { screen = returnTo })
         Screen.BLOCKED_APPS -> BlockedAppsScreen(onBack = { screen = Screen.SETTINGS })
         Screen.APPROVAL_SETTINGS -> ApprovalSettingsScreen(onBack = { screen = Screen.SETTINGS })
         Screen.AUDIT_LOGS -> AuditLogScreen(onBack = { screen = Screen.SETTINGS })

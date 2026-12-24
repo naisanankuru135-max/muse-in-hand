@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import gg.neighbor.musedive.core.pairing.PairingStart
 import gg.neighbor.musedive.pairing.BlePairingPeripheral
@@ -50,7 +52,7 @@ import gg.neighbor.musedive.ui.theme.Space
 private const val SDK_PAGE = "https://gadgets.muse.ai/settings/sdk-tokens"
 
 @Composable
-fun PairingScreen(onBack: () -> Unit) {
+fun PairingScreen(resumes: Int = 0, onBack: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     var token by remember { mutableStateOf("") }
@@ -58,7 +60,9 @@ fun PairingScreen(onBack: () -> Unit) {
     var problem by remember { mutableStateOf<String?>(null) }
     var btNameCheck by remember { mutableStateOf(readBluetoothNameCheck(context)) }
     val focus = LocalFocusManager.current
+    val view = LocalView.current
 
+    LaunchedEffect(resumes) { btNameCheck = readBluetoothNameCheck(context) }
     DisposableEffect(Unit) { onDispose { peripheral?.stop() } }
     BackHandler { onBack() }
 
@@ -96,6 +100,11 @@ fun PairingScreen(onBack: () -> Unit) {
 
     val current = peripheral
     val state = current?.state?.collectAsState()?.value
+    val keepAwake = state is BlePairingPeripheral.State.Advertising || state is BlePairingPeripheral.State.Connected
+    DisposableEffect(view, keepAwake) {
+        view.keepScreenOn = keepAwake
+        onDispose { view.keepScreenOn = false }
+    }
 
     FlatPageColumn {
         FlatTopBar(title = "Bluetooth でペアリング", onBack = onBack)
@@ -192,8 +201,13 @@ fun PairingScreen(onBack: () -> Unit) {
 
         val statusMessage = when (state) {
             BlePairingPeripheral.State.Advertising -> "この画面を開いたまま、別の端末の Muse アプリで「ガジェットを追加」を選んでください。"
-            BlePairingPeripheral.State.Connected -> "Muse アプリとつながりました。確認が終わるまでこのままお待ちください…"
-            is BlePairingPeripheral.State.Paired -> "ペアリングが完了しました（${state.vmName}）"
+            is BlePairingPeripheral.State.Connected -> when (state.stage) {
+                BlePairingPeripheral.Stage.CONNECTED -> "Muse アプリとつながりました。情報のやり取りを待っています…"
+                BlePairingPeripheral.Stage.HANDSHAKE -> "Muse アプリと暗号化の確認をしています…"
+                BlePairingPeripheral.Stage.PROVISIONING -> "トークンを受け取りました。Muse サーバーで確認中…"
+                BlePairingPeripheral.Stage.FINALIZING -> "認証が完了しました。接続を開始しています…"
+            }
+            is BlePairingPeripheral.State.Paired -> "ペアリングが完了し、接続を開始しました（${state.vmName}）"
             is BlePairingPeripheral.State.Failed -> if (problem == null) "ペアリングが止まりました（${state.reason}）" else null
             else -> null
         }

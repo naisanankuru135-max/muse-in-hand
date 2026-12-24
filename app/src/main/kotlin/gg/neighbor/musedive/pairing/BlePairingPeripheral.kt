@@ -1,5 +1,6 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive.pairing
 
@@ -22,6 +23,7 @@ import android.os.ParcelUuid
 import gg.neighbor.musedive.BuildConfig
 import gg.neighbor.musedive.core.muse.MuseBleConstants
 import gg.neighbor.musedive.core.muse.MusePairingRecord
+import gg.neighbor.musedive.core.muse.MusePairingSession
 import gg.neighbor.musedive.core.pairing.PairingCheck
 import gg.neighbor.musedive.core.pairing.PairingResponder
 import gg.neighbor.musedive.link.MuseLinkService
@@ -39,15 +41,21 @@ import kotlinx.coroutines.launch
 
 /**
  * This phone as a Muse gadget over Bluetooth, for a Muse app on another device (DESIGN.md 10.2): the SDK's setup
- * service as a GATT server, with all message handling in core's [PairingResponder]. Untested against the real Muse
- * app; its scanner may want a device name Android cannot advertise (DESIGN.md 16, risk 4).
+ * service as a GATT server, with all message handling in core's [PairingResponder].
  */
 @SuppressLint("MissingPermission")
 class BlePairingPeripheral(private val context: Context, sdkToken: String) {
+    enum class Stage {
+        CONNECTED,
+        HANDSHAKE,
+        PROVISIONING,
+        FINALIZING,
+    }
+
     sealed class State {
         data object Idle : State()
         data object Advertising : State()
-        data object Connected : State()
+        data class Connected(val stage: Stage = Stage.CONNECTED) : State()
         data class Paired(val vmName: String) : State()
         data class Failed(val reason: String) : State()
     }
@@ -57,12 +65,16 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val responder = PairingResponder(PairingResponder.newSession(sdkToken.trim(), BuildConfig.VERSION_NAME), sdkToken.trim())
     private val lock = Any()
+    private val peerGate = BlePeerGate()
     private var server: BluetoothGattServer? = null
     private var tx: BluetoothGattCharacteristic? = null
     private var device: BluetoothDevice? = null
     private var mtu = DEFAULT_MTU
     private val queue = ArrayDeque<ByteArray>()
     private var sending = false
+    private var notifyRetries = 0
+    private var stopped = false
+    private var advertisingStarted = false
     private val prepared = ByteArrayOutputStream()
 
     private val advertising = object : AdvertiseCallback() {
@@ -79,25 +91,60 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
             return
         }
         val gatt = manager.openGattServer(context, callback) ?: return run { state.value = State.Failed("gatt_unavailable") }
-        server = gatt
-        gatt.addService(setupService())
-        val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-            .setConnectable(true)
-            .setTimeout(0)
-            .build()
-        val data = AdvertiseData.Builder().addServiceUuid(ParcelUuid(UUID.fromString(MuseBleConstants.SERVICE_UUID))).build()
-        val name = adapter.name.orEmpty()
-        val response = AdvertiseData.Builder().setIncludeDeviceName(name.toByteArray().size <= MAX_NAME_BYTES).build()
-        advertiser.startAdvertising(settings, data, response, advertising)
+        synchronized(lock) {
+            server = gatt
+            stopped = false
+            advertisingStarted = false
+            peerGate.reset()
+        }
         state.value = State.Advertising
+        if (!gatt.addService(setupService())) {
+            stop(State.Failed("gatt_service_failed"))
+            return
+        }
         scope.launch {
             delay(TIMEOUT_MS)
             if (state.value !is State.Paired) stop(State.Failed("timeout"))
         }
     }
 
+    private fun startAdvertisingIfNeeded() {
+        val adapter = manager?.adapter
+        val advertiser = adapter?.bluetoothLeAdvertiser
+        val shouldStart = synchronized(lock) {
+            if (stopped || advertisingStarted) {
+                false
+            } else {
+                advertisingStarted = true
+                true
+            }
+        }
+        if (!shouldStart) return
+        if (adapter == null || !adapter.isEnabled || advertiser == null) {
+            stop(State.Failed("bluetooth_unavailable"))
+            return
+        }
+        val settings = AdvertiseSettings.Builder()
+            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+            .setConnectable(true)
+            .setTimeout(0)
+            .build()
+        val data = AdvertiseData.Builder().addServiceUuid(ParcelUuid(SERVICE_UUID)).build()
+        val name = adapter.name.orEmpty()
+        val response = AdvertiseData.Builder().setIncludeDeviceName(name.toByteArray().size <= MAX_NAME_BYTES).build()
+        advertiser.startAdvertising(settings, data, response, advertising)
+    }
+
     fun stop(final: State = State.Idle) {
+        synchronized(lock) {
+            stopped = true
+            device = null
+            queue.clear()
+            sending = false
+            notifyRetries = 0
+            prepared.reset()
+            peerGate.reset()
+        }
         runCatching { manager?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertising) }
         runCatching { server?.close() }
         server = null
@@ -106,14 +153,14 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
     }
 
     private fun setupService(): BluetoothGattService {
-        val service = BluetoothGattService(UUID.fromString(MuseBleConstants.SERVICE_UUID), BluetoothGattService.SERVICE_TYPE_PRIMARY)
+        val service = BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
         val rx = BluetoothGattCharacteristic(
-            UUID.fromString(MuseBleConstants.RX_UUID),
+            RX_CHAR_UUID,
             BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
             BluetoothGattCharacteristic.PERMISSION_WRITE,
         )
         val notify = BluetoothGattCharacteristic(
-            UUID.fromString(MuseBleConstants.TX_UUID),
+            TX_CHAR_UUID,
             BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_NOTIFY,
             BluetoothGattCharacteristic.PERMISSION_READ,
         )
@@ -124,39 +171,88 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
         return service
     }
 
+    private fun engagePeer(dev: BluetoothDevice) {
+        synchronized(lock) {
+            if (peerGate.onServiceActivity(dev.address) == BlePeerGate.ActivityResult.REPLACED) {
+                queue.clear()
+                sending = false
+                notifyRetries = 0
+                prepared.reset()
+                responder.disconnected()
+            }
+            device = dev
+        }
+        if (state.value is State.Advertising) state.value = State.Connected(Stage.CONNECTED)
+    }
+
     private val callback = object : BluetoothGattServerCallback() {
+        override fun onServiceAdded(status: Int, service: BluetoothGattService) {
+            if (service.uuid != SERVICE_UUID) return
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                startAdvertisingIfNeeded()
+            } else {
+                stop(State.Failed("gatt_service_$status"))
+            }
+        }
+
         override fun onConnectionStateChange(dev: BluetoothDevice, status: Int, newState: Int) {
             if (newState == BluetoothGatt.STATE_CONNECTED) {
-                synchronized(lock) { device = dev }
-                if (state.value is State.Advertising) state.value = State.Connected
-            } else if (newState == BluetoothGatt.STATE_DISCONNECTED) {
-                synchronized(lock) {
-                    device = null
-                    queue.clear()
-                    sending = false
-                    responder.disconnected()
+                val accepted = synchronized(lock) {
+                    if (stopped) {
+                        false
+                    } else if (peerGate.onConnected(dev.address)) {
+                        device = dev
+                        true
+                    } else {
+                        false
+                    }
                 }
-                if (state.value is State.Connected) state.value = State.Advertising
+                if (accepted && state.value is State.Advertising) state.value = State.Connected(Stage.CONNECTED)
+            } else if (newState == BluetoothGatt.STATE_DISCONNECTED) {
+                val matched = synchronized(lock) {
+                    if (!peerGate.onDisconnected(dev.address)) {
+                        false
+                    } else {
+                        device = null
+                        queue.clear()
+                        sending = false
+                        notifyRetries = 0
+                        prepared.reset()
+                        responder.disconnected()
+                        true
+                    }
+                }
+                if (matched && state.value is State.Connected) state.value = State.Advertising
             }
         }
 
         override fun onMtuChanged(dev: BluetoothDevice, newMtu: Int) {
-            synchronized(lock) { mtu = newMtu.coerceAtMost(MAX_MTU) }
+            synchronized(lock) {
+                if (peerGate.peerAddress == dev.address) {
+                    mtu = newMtu.coerceAtMost(MAX_MTU)
+                }
+            }
         }
 
         override fun onCharacteristicWriteRequest(
             dev: BluetoothDevice, requestId: Int, characteristic: BluetoothGattCharacteristic,
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?,
         ) {
+            if (characteristic.uuid != RX_CHAR_UUID) {
+                if (responseNeeded) server?.sendResponse(dev, requestId, BluetoothGatt.GATT_WRITE_NOT_PERMITTED, offset, null)
+                return
+            }
             val bytes = value ?: ByteArray(0)
-            if (preparedWrite) synchronized(lock) { prepared.write(bytes) } else receive(bytes)
             if (responseNeeded) server?.sendResponse(dev, requestId, BluetoothGatt.GATT_SUCCESS, offset, bytes)
+            engagePeer(dev)
+            if (preparedWrite) synchronized(lock) { prepared.write(bytes) } else receive(bytes)
         }
 
         override fun onExecuteWrite(dev: BluetoothDevice, requestId: Int, execute: Boolean) {
+            server?.sendResponse(dev, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
+            engagePeer(dev)
             val whole = synchronized(lock) { prepared.toByteArray().also { prepared.reset() } }
             if (execute && whole.isNotEmpty()) receive(whole)
-            server?.sendResponse(dev, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
         }
 
         override fun onDescriptorWriteRequest(
@@ -164,6 +260,10 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?,
         ) {
             if (responseNeeded) server?.sendResponse(dev, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)
+            if (descriptor.uuid == CCCD && descriptor.characteristic?.uuid == TX_CHAR_UUID) {
+                engagePeer(dev)
+                pump()
+            }
         }
 
         override fun onCharacteristicReadRequest(dev: BluetoothDevice, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic) {
@@ -171,33 +271,66 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
         }
 
         override fun onNotificationSent(dev: BluetoothDevice, status: Int) {
-            synchronized(lock) { sending = false }
+            synchronized(lock) {
+                sending = false
+                notifyRetries = 0
+            }
             pump()
         }
     }
 
     private fun receive(write: ByteArray) {
-        val step = synchronized(lock) { responder.receive(write) }
+        val (step, sessionState) = synchronized(lock) {
+            responder.receive(write) to responder.session.state
+        }
+        val current = state.value
+        if (step.provisioned != null) {
+            state.value = State.Connected(Stage.PROVISIONING)
+        } else if (sessionState != MusePairingSession.State.IDLE &&
+            (current is State.Advertising || (current is State.Connected && current.stage == Stage.CONNECTED))
+        ) {
+            state.value = State.Connected(Stage.HANDSHAKE)
+        }
         send(step.outgoing)
         step.provisioned?.let(::provisioned)
     }
 
     private fun provisioned(record: MusePairingRecord) = scope.launch {
+        if (state.value !is State.Paired) state.value = State.Connected(Stage.PROVISIONING)
         when (val checked = PairingCheck.verify(record, BuildConfig.VERSION_NAME, PairingCheck.retryReads(OkHttpMuseHttp()))) {
             is PairingCheck.Result.Ok -> {
                 val saved = runCatching { context.museDive.pairing.save(checked.record) }.isSuccess
-                send(synchronized(lock) { if (saved) responder.verified(true) else responder.storageFailed() })
                 if (saved) {
+                    state.value = State.Connected(Stage.FINALIZING)
+                    send(synchronized(lock) { responder.verified(true) })
+                    val link = MuseLinkService.instance
+                    if (link != null) {
+                        link.restartLink()
+                    } else if (context.museDive.prefs.agreed.value) {
+                        MuseLinkService.start(context)
+                    }
                     state.value = State.Paired(checked.vmName)
-                    MuseLinkService.instance?.restartLink()
-                    delay(LINGER_MS)
+                    waitForFlush()
+                    delay(POST_FLUSH_MS)
                     stop()
+                } else {
+                    send(synchronized(lock) { responder.storageFailed() })
                 }
             }
             else -> {
                 checked.rotated?.let { runCatching { context.museDive.pairing.save(it) } }
                 send(synchronized(lock) { responder.verified(false) })
             }
+        }
+    }
+
+    private suspend fun waitForFlush() {
+        var waited = 0L
+        while (waited < LINGER_MS) {
+            val busy = synchronized(lock) { !stopped && (queue.isNotEmpty() || sending) }
+            if (!busy) break
+            delay(FLUSH_POLL_MS)
+            waited += FLUSH_POLL_MS
         }
     }
 
@@ -209,7 +342,7 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
     /** One notification at a time; the next goes out from onNotificationSent. */
     private fun pump() {
         val (dev, packet, characteristic) = synchronized(lock) {
-            if (sending) return
+            if (stopped || sending) return
             val d = device ?: return
             val c = tx ?: return
             val p = queue.removeFirstOrNull() ?: return
@@ -217,19 +350,43 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
             Triple(d, p, c)
         }
         val gatt = server ?: return
-        val queued = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.notifyCharacteristicChanged(dev, characteristic, false, packet) == BluetoothStatusCodes.SUCCESS
+        val queued = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                gatt.notifyCharacteristicChanged(dev, characteristic, false, packet) == BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                characteristic.value = packet
+                @Suppress("DEPRECATION")
+                gatt.notifyCharacteristicChanged(dev, characteristic, false)
+            }
+        }.getOrDefault(false)
+        if (queued) {
+            synchronized(lock) { notifyRetries = 0 }
         } else {
-            @Suppress("DEPRECATION")
-            characteristic.value = packet
-            @Suppress("DEPRECATION")
-            gatt.notifyCharacteristicChanged(dev, characteristic, false)
+            val shouldRetry = synchronized(lock) {
+                sending = false
+                if (!stopped && device?.address == dev.address && notifyRetries < MAX_NOTIFY_RETRIES) {
+                    notifyRetries++
+                    queue.addFirst(packet)
+                    true
+                } else {
+                    notifyRetries = 0
+                    false
+                }
+            }
+            if (shouldRetry) {
+                scope.launch {
+                    delay(NOTIFY_RETRY_MS)
+                    pump()
+                }
+            }
         }
-        // A refused notification never reports back; the Muse app retries the exchange after a disconnect.
-        if (!queued) synchronized(lock) { sending = false }
     }
 
     private companion object {
+        val SERVICE_UUID: UUID = UUID.fromString(MuseBleConstants.SERVICE_UUID)
+        val RX_CHAR_UUID: UUID = UUID.fromString(MuseBleConstants.RX_UUID)
+        val TX_CHAR_UUID: UUID = UUID.fromString(MuseBleConstants.TX_UUID)
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         const val DEFAULT_MTU = 23
         /** The Mac script's cap; larger MTUs gain nothing for these short messages. */
@@ -237,7 +394,12 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
         /** A legacy scan response holds 31 bytes; the name field takes 2 of them. */
         const val MAX_NAME_BYTES = 29
         const val TIMEOUT_MS = 10 * 60 * 1000L
-        /** Lets the last notification reach the Muse app before the server closes. */
-        const val LINGER_MS = 3_000L
+        /** Waits for pending TX notifications before tearing down the GATT server. */
+        const val LINGER_MS = 5_000L
+        const val FLUSH_POLL_MS = 100L
+        /** Keeps the server open briefly after flush so the Muse app processes auth_ok. */
+        const val POST_FLUSH_MS = 1_500L
+        const val MAX_NOTIFY_RETRIES = 10
+        const val NOTIFY_RETRY_MS = 60L
     }
 }
