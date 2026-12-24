@@ -1,5 +1,6 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive
 
@@ -8,12 +9,16 @@ import android.content.Context
 import gg.neighbor.musedive.core.command.CommandTrace
 import gg.neighbor.musedive.cue.Notifications
 import gg.neighbor.musedive.link.PairingStore
+import gg.neighbor.musedive.safety.ApprovalController
+import gg.neighbor.musedive.storage.AuditLogStore
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Process-wide state shared by the services and the UI (they run in one process). */
 class MuseDiveApp : Application() {
     val prefs by lazy { AppPrefs(this) }
     val pairing by lazy { PairingStore(this) }
+    val auditLog by lazy { AuditLogStore(this, prefs) }
+    val approvals by lazy { ApprovalController(this) }
     val status = AppStatus()
 
     override fun onCreate() {

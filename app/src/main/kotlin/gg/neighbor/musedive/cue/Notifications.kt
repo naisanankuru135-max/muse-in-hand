@@ -1,5 +1,6 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive.cue
 
@@ -12,17 +13,20 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import gg.neighbor.musedive.AppStatus
 import gg.neighbor.musedive.R
+import gg.neighbor.musedive.core.command.ApprovalRequest
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.ui.MainActivity
 
-/** Channels and the notifications MuseDive posts (DESIGN.md 9). */
+/** Channels and notifications posted by Muse in Hand. */
 object Notifications {
     const val CHANNEL_LINK = "link"
     const val CHANNEL_TALK = "talk"
     const val CHANNEL_RESULT = "result"
+    const val CHANNEL_APPROVAL = "approval"
     const val ID_LINK = 1
     const val ID_WORK = 2
     const val ID_RESULT = 3
+    const val ID_APPROVAL = 5
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -31,12 +35,19 @@ object Notifications {
             NotificationChannel(CHANNEL_TALK, context.getString(R.string.channel_talk), NotificationManager.IMPORTANCE_LOW)
                 .apply { setSound(null, null) },
             NotificationChannel(CHANNEL_RESULT, context.getString(R.string.channel_result), NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CHANNEL_APPROVAL, "操作の確認", NotificationManager.IMPORTANCE_HIGH),
         ))
     }
 
-    /** The foreground-service notification: link state, with Pause/Resume and Quit. */
-    fun link(context: Context, link: AppStatus.Link, paused: Boolean): Notification {
-        val title = if (paused) context.getString(R.string.link_paused) else context.getString(linkText(link))
+    /** The foreground-service notification: device name + link state, with Pause/Resume and Quit. */
+    fun link(
+        context: Context,
+        link: AppStatus.Link,
+        paused: Boolean,
+        deviceName: String = "",
+    ): Notification {
+        val baseTitle = if (paused) context.getString(R.string.link_paused) else context.getString(linkText(link))
+        val title = if (deviceName.isNotBlank()) "[$deviceName] $baseTitle" else baseTitle
         val reason = (link as? AppStatus.Link.Retrying)?.reason
         return Notification.Builder(context, CHANNEL_LINK)
             .setSmallIcon(R.drawable.ic_talk)
@@ -69,6 +80,41 @@ object Notifications {
         .setTimeoutAfter(RESULT_TIMEOUT_MS)
         .setContentIntent(openApp(context))
         .build()
+
+    fun approval(context: Context, request: ApprovalRequest): Notification {
+        val appLabel = request.appName?.takeIf { it.isNotBlank() } ?: "現在の画面"
+        val title = "確認: $appLabel"
+        val seconds = (request.timeoutMs / 1000L).coerceAtLeast(1L)
+        val body = "${request.summary}（${seconds}秒以内に応答がない場合は自動中止）"
+        val approveIntent = PendingIntent.getService(
+            context,
+            20,
+            Intent(context, MuseLinkService::class.java)
+                .setAction(MuseLinkService.ACTION_APPROVE)
+                .putExtra(MuseLinkService.EXTRA_REQUEST_ID, request.id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val denyIntent = PendingIntent.getService(
+            context,
+            21,
+            Intent(context, MuseLinkService::class.java)
+                .setAction(MuseLinkService.ACTION_DENY)
+                .putExtra(MuseLinkService.EXTRA_REQUEST_ID, request.id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return Notification.Builder(context, CHANNEL_APPROVAL)
+            .setSmallIcon(R.drawable.ic_talk)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setContentIntent(openApp(context))
+            .setAutoCancel(false)
+            .setOngoing(true)
+            .setTimeoutAfter(request.timeoutMs)
+            .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_talk), "拒否（中止）", denyIntent).build())
+            .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_talk), "許可して実行", approveIntent).build())
+            .build()
+    }
 
     fun linkText(link: AppStatus.Link) = when (link) {
         AppStatus.Link.Off -> R.string.link_off

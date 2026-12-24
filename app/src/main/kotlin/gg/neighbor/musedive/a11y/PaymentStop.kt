@@ -1,3 +1,7 @@
+// Copyright 2026 notef
+// SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
+
 package gg.neighbor.musedive.a11y
 
 import android.app.Notification
@@ -6,15 +10,18 @@ import android.app.PendingIntent
 import android.content.Context
 import android.view.accessibility.AccessibilityEvent
 import gg.neighbor.musedive.R
+import gg.neighbor.musedive.core.command.SafetyPresets
 import gg.neighbor.musedive.cue.Notifications
 import gg.neighbor.musedive.ui.SettingsLinks
 
 internal object PaymentStop {
     const val ID = 4
-    private val packages = setOf("jp.ne.paypay.android.app")
 
-    fun matches(type: Int, name: CharSequence?) =
-        type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && name != null && name.toString() in packages
+    fun matches(
+        type: Int,
+        name: CharSequence?,
+        packages: Set<String> = SafetyPresets.defaultForceStopPackages,
+    ): Boolean = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && name != null && name.toString() in packages
 
     fun remind(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)

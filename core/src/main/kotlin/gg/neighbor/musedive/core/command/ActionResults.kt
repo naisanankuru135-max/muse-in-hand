@@ -9,7 +9,15 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** What the owner allows right now. */
-data class OwnerPolicy(val paused: Boolean = false, val blockedPackages: Set<String> = emptySet()) {
+data class OwnerPolicy(
+    val paused: Boolean = false,
+    val blockedPackages: Set<String> = emptySet(),
+    val forceStopPackages: Set<String> = SafetyPresets.defaultForceStopPackages,
+    val readOnly: Boolean = false,
+    val wakeScreenEnabled: Boolean = false,
+    val securityLevel: SecurityLevel = SecurityLevel.BACKUP,
+    val approval: ApprovalSettings = ApprovalSettings(),
+) {
     fun blocksAny(packages: Collection<String?>): Boolean = packages.any { it != null && it in blockedPackages }
 
     /** [snap] without anything of a blocked app: nothing at all when the active window is one. */

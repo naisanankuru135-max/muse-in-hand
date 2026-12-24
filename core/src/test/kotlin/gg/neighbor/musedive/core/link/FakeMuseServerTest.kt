@@ -75,7 +75,7 @@ class FakeMuseServerTest {
         startPhone(record, states, saved)
 
         val registered = call("GET", "/fake/registered?count=1&timeout_ms=10000")
-        assertEquals("MuseDive Android", registered.obj("params")!!.string("display_name"))
+        assertEquals("Muse in Hand", registered.obj("params")!!.string("display_name"))
         assertEquals(GadgetTools.commands, registered.obj("params")!!.obj("commands_v2"))
 
         val tap = invoke("phone.tap", buildJsonObject { put("label", JsonPrimitive("設定")) })

@@ -21,7 +21,6 @@ import gg.neighbor.musedive.core.command.OwnerPolicy
 import gg.neighbor.musedive.core.command.PhoneDispatcher
 import gg.neighbor.musedive.core.link.DefaultNetwork
 import gg.neighbor.musedive.core.link.GadgetConnection
-import gg.neighbor.musedive.core.link.GadgetTools
 import gg.neighbor.musedive.core.link.LinkState
 import gg.neighbor.musedive.cue.Notifications
 import gg.neighbor.musedive.cue.WorkNotifier
@@ -73,6 +72,10 @@ class MuseLinkService : Service() {
             upload = ::upload,
             listener = work,
             trace = app.status.trace,
+            deviceProfile = { app.prefs.deviceProfile.value },
+            approvalHandler = app.approvals,
+            onAudit = { app.auditLog.append(it) },
+            appVersion = BuildConfig.VERSION_NAME,
         )
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         // However the owner pauses (the Home switch, the notification, withdrawing consent), what runs stops at once.
@@ -93,9 +96,19 @@ class MuseLinkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_PAUSE -> app.prefs.setPaused(true).also { dispatcher.stopAll() }
+            ACTION_PAUSE -> app.prefs.setPaused(true).also {
+                app.approvals.cancelAll()
+                dispatcher.stopAll()
+            }
             ACTION_RESUME -> app.prefs.setPaused(false)
+            ACTION_APPROVE -> {
+                intent.getStringExtra(EXTRA_REQUEST_ID)?.let { app.approvals.respond(it, approved = true) }
+            }
+            ACTION_DENY -> {
+                intent.getStringExtra(EXTRA_REQUEST_ID)?.let { app.approvals.respond(it, approved = false) }
+            }
             ACTION_STOP_WORK -> {
+                app.approvals.cancelAll()
                 dispatcher.stopAll()
                 work.stopped()
             }
@@ -120,6 +133,7 @@ class MuseLinkService : Service() {
         instance = null
         running.value = false
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
+        app.approvals.cancelAll()
         dispatcher.stopAll()
         scope.cancel()
         app.status.link.value = AppStatus.Link.Off
@@ -140,11 +154,12 @@ class MuseLinkService : Service() {
     private fun followStatusInNotification() {
         if (notificationJob != null) return
         notificationJob = scope.launch {
-            combine(app.status.link, app.prefs.policy) { link, policy -> link to policy.paused }
-                .collect { (link, paused) ->
-                    getSystemService(NotificationManager::class.java)
-                        .notify(Notifications.ID_LINK, Notifications.link(this@MuseLinkService, link, paused))
-                }
+            combine(app.status.link, app.prefs.policy, app.prefs.deviceProfile) { link, policy, profile ->
+                Triple(link, policy.paused, profile.displayName)
+            }.collect { (link, paused, deviceName) ->
+                getSystemService(NotificationManager::class.java)
+                    .notify(Notifications.ID_LINK, Notifications.link(this@MuseLinkService, link, paused, deviceName))
+            }
         }
     }
 
@@ -170,6 +185,7 @@ class MuseLinkService : Service() {
                 onInvoke = dispatcher::handle,
                 onState = ::onLinkState,
                 onRecordChanged = app.pairing::save,
+                displayName = { app.prefs.deviceProfile.value.displayName },
             )
             connection = current
             try {
@@ -206,13 +222,18 @@ class MuseLinkService : Service() {
 
     private suspend fun upload(jpeg: ByteArray): String? {
         val session = connection?.session ?: return null
-        val path = GadgetTools.SCREEN_UPLOAD_PATH
+        val path = app.prefs.deviceProfile.value.screenUploadPath()
         return if (session.uploadFile(path, jpeg, path.substringAfterLast('/'), "image/jpeg")) path else null
     }
 
     /** Starts the foreground service with `specialUse` to keep the Muse gadget link alive. */
     private fun promote(): Boolean {
-        val notification = Notifications.link(this, app.status.link.value, app.prefs.policy.value.paused)
+        val notification = Notifications.link(
+            this,
+            app.status.link.value,
+            app.prefs.policy.value.paused,
+            app.prefs.deviceProfile.value.displayName,
+        )
         return try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(Notifications.ID_LINK, notification)
@@ -232,6 +253,9 @@ class MuseLinkService : Service() {
         const val ACTION_RESUME = "gg.neighbor.musedive.RESUME"
         const val ACTION_STOP_WORK = "gg.neighbor.musedive.STOP_WORK"
         const val ACTION_QUIT = "gg.neighbor.musedive.QUIT"
+        const val ACTION_APPROVE = "gg.neighbor.musedive.APPROVE"
+        const val ACTION_DENY = "gg.neighbor.musedive.DENY"
+        const val EXTRA_REQUEST_ID = "request_id"
         private const val TICK_MS = 500L
         private const val LOAD_RETRY_MS = 5_000L
 

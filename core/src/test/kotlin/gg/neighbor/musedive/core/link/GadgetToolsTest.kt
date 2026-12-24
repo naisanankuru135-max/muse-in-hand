@@ -1,5 +1,6 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive.core.link
 
@@ -11,29 +12,24 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/**
- * The tool surface must stay identical to MuseDive for iPhone's `MuseBridge.registeredCommands()` so the same Muse
- * instructions work on both phones. The table below is copied from the iPhone app (names, parameter names, types,
- * required or optional, timeouts).
- */
 class GadgetToolsTest {
     companion object {
-        val IPHONE_TOOLS = setOf(
+        val TOOLS = setOf(
             "camera.capture", "phone.screen", "phone.tap", "phone.type", "phone.key", "phone.swipe", "phone.open",
             "phone.home", "phone.back", "phone.run", "device.health", "device.guide",
         )
 
-        private val IPHONE_PARAMS: Map<String, Triple<Map<String, String>, Map<String, String>, Int>> = mapOf(
+        private val PARAMS: Map<String, Triple<Map<String, String>, Map<String, String>, Int>> = mapOf(
             "camera.capture" to Triple(emptyMap(), mapOf("quality" to "number"), 30000),
-            "phone.screen" to Triple(emptyMap(), mapOf("include_image" to "boolean", "upload" to "boolean"), 30000),
+            "phone.screen" to Triple(emptyMap(), mapOf("include_image" to "boolean", "upload" to "boolean", "crop" to "object"), 30000),
             "phone.tap" to Triple(emptyMap(), mapOf("x" to "number", "y" to "number", "label" to "string", "index" to "integer",
-                "double" to "boolean", "long_press_ms" to "integer", "wait_s" to "number"), 45000),
+                "double" to "boolean", "long_press_ms" to "integer", "wait_s" to "number"), 120000),
             "phone.type" to Triple(mapOf("text" to "string"), mapOf("x" to "number", "y" to "number", "label" to "string",
-                "index" to "number", "enter" to "boolean", "clear" to "boolean", "refocus" to "boolean", "method" to "string"), 60000),
-            "phone.key" to Triple(mapOf("key" to "string"), emptyMap(), 15000),
+                "index" to "number", "enter" to "boolean", "clear" to "boolean", "refocus" to "boolean", "method" to "string"), 120000),
+            "phone.key" to Triple(mapOf("key" to "string"), emptyMap(), 120000),
             "phone.swipe" to Triple(emptyMap(), mapOf("direction" to "string", "from_x" to "number", "from_y" to "number",
-                "to_x" to "number", "to_y" to "number", "speed" to "integer"), 30000),
-            "phone.open" to Triple(mapOf("name" to "string"), emptyMap(), 45000),
+                "to_x" to "number", "to_y" to "number", "speed" to "integer"), 120000),
+            "phone.open" to Triple(mapOf("name" to "string"), emptyMap(), 120000),
             "phone.home" to Triple(emptyMap(), emptyMap(), 30000),
             "phone.back" to Triple(emptyMap(), emptyMap(), 20000),
             "phone.run" to Triple(mapOf("plan" to "string"), emptyMap(), 120000),
@@ -46,9 +42,9 @@ class GadgetToolsTest {
         section.orEmpty().mapValues { it.value.jsonObject["type"]!!.jsonPrimitive.content }
 
     @Test
-    fun namesParametersAndTimeoutsMatchTheIphone() {
-        assertEquals(IPHONE_TOOLS, GadgetTools.names)
-        for ((name, spec) in IPHONE_PARAMS) {
+    fun namesParametersAndTimeoutsMatchSpec() {
+        assertEquals(TOOLS, GadgetTools.names)
+        for ((name, spec) in PARAMS) {
             val tool = GadgetTools.commands[name]!!.jsonObject
             assertEquals(spec.first, types(tool["required"]?.jsonObject), "$name required")
             assertEquals(spec.second, types(tool["optional"]?.jsonObject), "$name optional")
@@ -59,21 +55,26 @@ class GadgetToolsTest {
     }
 
     @Test
-    fun descriptionsSpeakOfAndroidNotIphoneMechanics() {
+    fun descriptionsMentionAndroidAndNewCapabilities() {
         val text = GadgetTools.commands.toString()
         for (ios in listOf("ESP32", "HID board", "Spotlight", "ScreenCaptureKit", "iPhone MuseDive", "OCR texts", "logical points")) {
             assertFalse(ios in text, "no '$ios' in the Android tool descriptions")
         }
         assertTrue("dp" in text)
-        assertTrue("gadget-data/android-screen.jpg" in text)
+        assertTrue("crop" in text)
+        assertTrue("clickable" in text)
+        assertTrue("scrollable" in text)
+        assertTrue("90s" in text)
     }
 
     @Test
-    fun guideIsTheAndroidController() {
+    fun guideIsMuseInHandAndroidController() {
         val guide = DeviceGuide.text
-        assertTrue(guide.startsWith("# MuseDive Android Controller\n"))
+        assertTrue(guide.startsWith("# Muse in Hand Android Controller\n"))
         for (ios in listOf("ESP32", "ScreenCaptureKit", "AssistiveTouch", "iPhone", "390 x 844")) assertFalse(ios in guide, ios)
         assertTrue("Observe -> Act -> Verify" in guide)
-        assertTrue("lock screen" in guide)
+        assertTrue("Lock screen" in guide)
+        assertTrue("Read-only mode" in guide)
+        assertTrue("Owner confirmation" in guide)
     }
 }

@@ -1,5 +1,6 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive.core.link
 
@@ -12,27 +13,27 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * The tools this phone registers with Muse (`commands_v2`). Names, parameter names, types and timeouts are those
- * of MuseDive for iPhone, so instructions written for the iPhone keep working; descriptions say how Android does it.
+ * The tools this phone registers with Muse (`commands_v2`).
  */
 object GadgetTools {
     const val SCREEN_UPLOAD_PATH = "gadget-data/android-screen.jpg"
 
     private const val RESULT =
-        " Waits for the screen to settle. Returns screen texts, settled and, when known, screen_changed."
+        " Waits for the screen to settle. Returns screen texts, settled, screen_changed, device_name and device_model."
 
     val commands: JsonObject = buildJsonObject {
         tool("camera.capture", "Get a JPEG of the screen for icons or images, without reading texts. Needs Android 11 or later.", 30000,
             optional = { param("quality", "number", "JPEG quality 0.3-0.85 (default 0.65).") })
         tool("phone.screen",
             "Read the screen size in dp and its texts from the accessibility tree: x, y is each text's centre to tap, w, h its size; " +
-                "entries may add editable, focused, checked, selected, hint or password. Use include_image=false, upload=false for text. " +
-                "Only request a JPEG for icons or images.", 30000,
+                "entries may add editable, focused, checked, selected, hint, password, clickable or scrollable. Use include_image=false, upload=false for text. " +
+                "Pass crop={x,y,w,h} in dp to zoom into a small region at higher clarity (automatically fitted inside the 256 KiB budget).", 30000,
             optional = {
                 param("include_image", "boolean", "Include jpeg-base64 in payload (default true). Android 11 or later; otherwise image_unavailable says why.")
-                param("upload", "boolean", "Also upload JPEG to $SCREEN_UPLOAD_PATH (default true).")
+                param("upload", "boolean", "Also upload JPEG to the per-device path on the Muse VM (default true).")
+                param("crop", "object", "Optional crop region in dp: {x, y, w, h}. Clamped to screen bounds; cropped from full resolution before encoding.")
             })
-        tool("phone.tap", "Tap a point (x, y) in dp or an exact or partial screen text label.$RESULT", 45000,
+        tool("phone.tap", "Tap a point (x, y) in dp or an exact or partial screen text label. High-risk taps may wait up to 90s for owner confirmation.$RESULT", 120000,
             optional = {
                 param("x", "number", "Horizontal coordinate in dp (0..width, e.g. 0..411).")
                 param("y", "number", "Vertical coordinate in dp (0..height, e.g. 0..914).")
@@ -44,10 +45,10 @@ object GadgetTools {
             })
         tool("phone.type",
             "Type in the focused field, or give x,y or label with optional index to tap the field first. Use enter=true to type and " +
-                "press Enter in one call. Japanese, emoji and newlines go in one step. Returns method, committed (true when the field " +
+                "press Enter in one call (may wait up to 90s for owner confirmation). Japanese, emoji and newlines go in one step. Returns method, committed (true when the field " +
                 "reads back the text), tapped_x and tapped_y when tapped, and enter_sent when Enter was asked. Failures include " +
                 "payload.stage (focus, insert, verify or enter). If committed is false, check the field before retrying; if Enter " +
-                "failed after committed=true, do not type the text again.$RESULT", 60000,
+                "failed after committed=true, do not type the text again.$RESULT", 120000,
             required = { param("text", "string", "Exact UTF-8 text to enter (supports Japanese, Kanji, English, spaces, emoji, newlines).") },
             optional = {
                 param("x", "number", "Field x in dp, paired with y.")
@@ -61,9 +62,9 @@ object GadgetTools {
                     "auto (default) tries set_text, then paste, then ime until the text is verified. Explicit options are set_text, " +
                         "paste and ime (Android 13 or later). iPhone names map: keyboard_ext to set_text, clipboard_hop to paste, hid and romaji to ime.")
             })
-        tool("phone.key", "Press a key or shortcut (e.g. enter, backspace, back, home, recents, notifications, ctrl+a, ctrl+v).$RESULT", 15000,
+        tool("phone.key", "Press a key or shortcut (e.g. enter, backspace, back, home, recents, notifications, ctrl+a, ctrl+v). Enter may wait up to 90s for owner confirmation.$RESULT", 120000,
             required = { param("key", "string", "Key name or modifier combo joined by +.") })
-        tool("phone.swipe", "Swipe by direction or from (from_x, from_y) to (to_x, to_y) in dp.$RESULT", 30000,
+        tool("phone.swipe", "Swipe by direction or from (from_x, from_y) to (to_x, to_y) in dp.$RESULT", 120000,
             optional = {
                 param("direction", "string", "Scroll/swipe direction: down, up, left, right.")
                 param("from_x", "number", "Start x in dp.")
@@ -72,7 +73,7 @@ object GadgetTools {
                 param("to_y", "number", "End y in dp.")
                 param("speed", "integer", "Gesture speed 1..40 (default 12).")
             })
-        tool("phone.open", "Open an installed app by its launcher name or package name.$RESULT", 45000,
+        tool("phone.open", "Open an installed app by its launcher name or package name.$RESULT", 120000,
             required = {
                 param("name", "string",
                     "App name as shown under its icon on this phone, or its package name (e.g. com.android.settings). " +
@@ -86,7 +87,9 @@ object GadgetTools {
                 "labels. Verify the last action with SEE. Returns final screen texts and settled.", 120000,
             required = { param("plan", "string", "ADVPILOT 1 plan text.") })
         tool("device.health",
-            "Report Android MuseDive status: the accessibility service, screenshots, input method access, the Muse link and the screen size in dp.", 15000)
+            "Report Muse in Hand status: device name/model, Android version, battery/charging, screen on/locked state, foreground app, " +
+                "storage free/total, Wi-Fi (and optional SSID if permitted), accessibility, pause/read-only/blocked-app state, " +
+                "last command result, uptime, and OPPO/ColorOS background checks.", 15000)
         tool("device.guide", "Return the Markdown guide explaining how to see and operate any app on this Android phone.", 15000)
     }
 

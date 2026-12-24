@@ -5,6 +5,7 @@
 
 package gg.neighbor.musedive.core.link
 
+import gg.neighbor.musedive.core.GadgetIdentity
 import gg.neighbor.musedive.core.muse.MusePairingRecord
 import gg.neighbor.musedive.core.muse.MuseVmSelector
 import gg.neighbor.musedive.core.muse.X25519KeySource
@@ -69,6 +70,7 @@ class GadgetConnection(
     private val onRecordChanged: (MusePairingRecord) -> Unit = {},
     private val keys: X25519KeySource = X25519KeySource.Random,
     private val endpoints: (MusePairingRecord) -> MuseEndpoints = MuseEndpoints::of,
+    private val displayName: () -> String = { GadgetIdentity.DISPLAY_NAME },
 ) {
     var record: MusePairingRecord = record
         private set
@@ -138,7 +140,7 @@ class GadgetConnection(
             val socket = sockets.open(where.noiseUrl(sessionId), MuseApi.noiseHeaders(vm.vmAuthToken, userAgent))
             val current = GadgetSession(
                 socket = socket,
-                registerParams = MuseApi.registerParams(record.nodeId, appVersion),
+                registerParams = MuseApi.registerParams(record.nodeId, appVersion, displayName = displayName()),
                 onInvoke = onInvoke,
                 onRegistered = {
                     backoff.reset()

@@ -17,6 +17,32 @@ data class Readiness(
     val imeAccess: Boolean,
 )
 
+/** OPPO / ColorOS background survival checks (SPEC 6). */
+data class OppoCheckStatus(
+    val isOppoFamily: Boolean = false,
+    val batteryUnrestricted: Boolean = false,
+    val autoStartChecked: Boolean = false,
+    val recentsLockedChecked: Boolean = false,
+)
+
+/** Extended device telemetry returned by `device.health` (SPEC 4.2). */
+data class PhoneStatus(
+    val androidVersion: String = "",
+    val batteryPercent: Int? = null,
+    val charging: Boolean? = null,
+    val chargeType: String? = null,
+    val screenOn: Boolean = true,
+    val locked: Boolean = false,
+    val foregroundPackage: String? = null,
+    val foregroundAppName: String? = null,
+    val storageFreeBytes: Long? = null,
+    val storageTotalBytes: Long? = null,
+    val wifiConnected: Boolean? = null,
+    val wifiSsid: String? = null,
+    val uptimeMs: Long? = null,
+    val oppo: OppoCheckStatus = OppoCheckStatus(),
+)
+
 enum class GlobalAction { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, POWER_DIALOG, LOCK_SCREEN, TAKE_SCREENSHOT }
 
 sealed class TapKind {
@@ -82,6 +108,18 @@ interface PhoneActions {
     fun homePackages(): Set<String>
 
     suspend fun screenshot(maxSide: Int, quality: Double): Screenshot
+
+    /** Optional cropped screenshot in dp coordinates (SPEC 4.6). */
+    suspend fun screenshot(maxSide: Int, quality: Double, crop: CropRect?): Screenshot = screenshot(maxSide, quality)
+
+    /** Extended device status for `device.health` and pre-command guards (SPEC 4.2). */
+    fun deviceStatus(): PhoneStatus = PhoneStatus(foregroundPackage = activePackage())
+
+    /** Temporarily wakes the screen when wake-screen is enabled in settings (SPEC 4.3). */
+    suspend fun wakeScreen(): Boolean = true
+
+    /** Releases any temporary wake lock held for the current command. */
+    fun releaseWake() {}
 
     suspend fun focusedField(): TextField?
 

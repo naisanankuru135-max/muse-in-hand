@@ -1,5 +1,6 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive.a11y
 
@@ -13,7 +14,7 @@ import gg.neighbor.musedive.core.command.ScreenItems
 import gg.neighbor.musedive.core.command.ScreenSnapshot
 
 /**
- * Reads the visible windows' accessibility trees into screen texts with their boxes in dp (DESIGN.md 7.2).
+ * Reads the visible windows' accessibility trees into screen texts with their boxes in dp.
  * Password fields are never read; texts under a window that covers them (a dialog, the notification shade) are
  * left out, as they are not visible.
  */
@@ -88,9 +89,30 @@ class ScreenTreeReader(private val service: AccessibilityService, private val di
             selected = node.isSelected,
             hint = hint,
             password = password,
+            clickable = isEffectivelyClickable(node, scope.window),
+            scrollable = node.isScrollable,
             ref = node,
             app = scope.app,
         )
+    }
+
+    /** True when the node itself or a nearby non-fullscreen container ancestor is clickable (SPEC 4.6). */
+    private fun isEffectivelyClickable(node: AccessibilityNodeInfo, window: Rect): Boolean {
+        if (node.isClickable) return true
+        val winArea = window.width().toLong() * window.height().toLong()
+        var current = node.parent
+        var depth = 0
+        while (current != null && depth < MAX_CLICKABLE_ANCESTOR_DEPTH) {
+            if (current.isClickable) {
+                val r = Rect().also(current::getBoundsInScreen)
+                val area = r.width().toLong() * r.height().toLong()
+                // Ignore clickable full-screen roots so plain labels are not mislabeled as buttons.
+                if (winArea <= 0L || area < (winArea * 0.85).toLong()) return true
+            }
+            current = current.parent
+            depth++
+        }
+        return false
     }
 
     private fun isChecked(node: AccessibilityNodeInfo): Boolean =
@@ -100,5 +122,6 @@ class ScreenTreeReader(private val service: AccessibilityService, private val di
     private companion object {
         /** Bounds the walk of a pathological tree (a huge list); real screens have a few hundred nodes. */
         const val MAX_NODES = 4_000
+        const val MAX_CLICKABLE_ANCESTOR_DEPTH = 5
     }
 }

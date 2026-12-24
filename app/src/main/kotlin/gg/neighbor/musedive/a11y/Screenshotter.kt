@@ -1,5 +1,6 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive.a11y
 
@@ -8,18 +9,20 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.view.Display
 import androidx.annotation.RequiresApi
+import gg.neighbor.musedive.core.command.CropRect
 import gg.neighbor.musedive.core.command.Screenshot
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-/** Screenshots through the accessibility service (Android 11+), as a JPEG whose longest side is capped. */
+/** Screenshots through the accessibility service (Android 11+), with optional full-resolution dp cropping. */
 class Screenshotter(private val service: AccessibilityService) {
     private val executor = Executors.newSingleThreadExecutor()
 
-    suspend fun jpeg(maxSide: Int, quality: Double): Screenshot {
+    suspend fun jpeg(maxSide: Int, quality: Double, crop: CropRect? = null, density: Float = 1f): Screenshot {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return Screenshot.Unavailable("api_level")
         var shot = take()
         // The system allows about three screenshots a second.
@@ -28,7 +31,7 @@ class Screenshotter(private val service: AccessibilityService) {
             shot = take()
         }
         return when (shot) {
-            is Shot.Taken -> encode(shot.bitmap, maxSide, quality)
+            is Shot.Taken -> encode(shot.bitmap, maxSide, quality, crop, density)
             is Shot.Failed -> Screenshot.Unavailable(reason(shot.code))
         }
     }
@@ -56,17 +59,34 @@ class Screenshotter(private val service: AccessibilityService) {
         })
     }
 
-    private fun encode(bitmap: Bitmap, maxSide: Int, quality: Double): Screenshot {
-        val scale = minOf(1.0, maxSide.toDouble() / maxOf(bitmap.width, bitmap.height))
-        val scaled = if (scale < 1.0) {
-            Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
+    private fun encode(bitmap: Bitmap, maxSide: Int, quality: Double, crop: CropRect?, density: Float): Screenshot {
+        val working = if (crop != null) {
+            val d = density.toDouble().coerceAtLeast(0.5)
+            val left = (crop.x * d).roundToInt().coerceIn(0, (bitmap.width - 1).coerceAtLeast(0))
+            val top = (crop.y * d).roundToInt().coerceIn(0, (bitmap.height - 1).coerceAtLeast(0))
+            val right = ((crop.x + crop.w) * d).roundToInt().coerceIn(left + 1, bitmap.width)
+            val bottom = ((crop.y + crop.h) * d).roundToInt().coerceIn(top + 1, bitmap.height)
+            Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
         } else {
             bitmap
+        }
+
+        val scale = minOf(1.0, maxSide.toDouble() / maxOf(working.width, working.height))
+        val scaled = if (scale < 1.0) {
+            Bitmap.createScaledBitmap(
+                working,
+                (working.width * scale).roundToInt().coerceAtLeast(1),
+                (working.height * scale).roundToInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            working
         }
         val out = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, (quality * 100).toInt().coerceIn(1, 100), out)
         val result = Screenshot.Jpeg(out.toByteArray(), scaled.width, scaled.height)
-        if (scaled !== bitmap) scaled.recycle()
+        if (scaled !== working) scaled.recycle()
+        if (working !== bitmap) working.recycle()
         bitmap.recycle()
         return result
     }

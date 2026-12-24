@@ -12,10 +12,12 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityWindowInfo
 import gg.neighbor.musedive.core.command.Clock
+import gg.neighbor.musedive.core.command.CropRect
 import gg.neighbor.musedive.core.command.GlobalAction
 import gg.neighbor.musedive.core.command.KeyAction
 import gg.neighbor.musedive.core.command.LauncherApp
 import gg.neighbor.musedive.core.command.PhoneActions
+import gg.neighbor.musedive.core.command.PhoneStatus
 import gg.neighbor.musedive.core.command.Point
 import gg.neighbor.musedive.core.command.Readiness
 import gg.neighbor.musedive.core.command.ScreenItem
@@ -24,6 +26,9 @@ import gg.neighbor.musedive.core.command.Screenshot
 import gg.neighbor.musedive.core.command.ScrollPick
 import gg.neighbor.musedive.core.command.TapKind
 import gg.neighbor.musedive.core.command.TextField
+import gg.neighbor.musedive.museDive
+import gg.neighbor.musedive.system.DeviceStatusReader
+import gg.neighbor.musedive.system.ScreenWaker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -41,6 +46,8 @@ class AccessibilityPhone(context: Context) : PhoneActions {
     private val app = context.applicationContext
     private val display = DisplayInfo(app)
     private val launcher = AppLauncher(app)
+    private val statusReader = DeviceStatusReader(app, context.museDive.prefs)
+    private val waker = ScreenWaker(app)
     private var screenshotter: Pair<AccessibilityService, Screenshotter>? = null
 
     private val service: PilotAccessibilityService? get() = PilotAccessibilityService.current
@@ -92,11 +99,19 @@ class AccessibilityPhone(context: Context) : PhoneActions {
     override suspend fun launch(app: LauncherApp): Boolean = AppLauncher(service ?: return false).launch(app)
     override fun homePackages(): Set<String> = launcher.homePackages()
 
-    override suspend fun screenshot(maxSide: Int, quality: Double): Screenshot {
+    override suspend fun screenshot(maxSide: Int, quality: Double): Screenshot = screenshot(maxSide, quality, null)
+
+    override suspend fun screenshot(maxSide: Int, quality: Double, crop: CropRect?): Screenshot {
         val s = service ?: return Screenshot.Unavailable("accessibility_off")
         val shooter = screenshotter?.takeIf { it.first === s }?.second ?: Screenshotter(s).also { screenshotter = s to it }
-        return shooter.jpeg(maxSide, quality)
+        return shooter.jpeg(maxSide, quality, crop, display.density())
     }
+
+    override fun deviceStatus(): PhoneStatus = statusReader.read(activePackage())
+
+    override suspend fun wakeScreen(): Boolean = waker.wake()
+
+    override fun releaseWake() = waker.release()
 
     override suspend fun focusedField(): TextField? = service?.let { TextEntry(it).focused() }
     override suspend fun reread(field: TextField): TextField? = service?.let { TextEntry(it).reread(field) }

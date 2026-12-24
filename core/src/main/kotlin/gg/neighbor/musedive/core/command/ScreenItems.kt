@@ -22,6 +22,8 @@ data class ScreenItem(
     val selected: Boolean = false,
     val hint: Boolean = false,
     val password: Boolean = false,
+    val clickable: Boolean = false,
+    val scrollable: Boolean = false,
     val ref: Any? = null,
     /** The package of the window the text is in, when known. */
     val app: String? = null,
@@ -72,6 +74,8 @@ object ScreenItems {
         if (item.selected) put("selected", JsonPrimitive(true))
         if (item.hint) put("hint", JsonPrimitive(true))
         if (item.password) put("password", JsonPrimitive(true))
+        if (item.clickable) put("clickable", JsonPrimitive(true))
+        if (item.scrollable) put("scrollable", JsonPrimitive(true))
     }
 
     private fun shortened(text: String) = if (text.length > MAX_CHARS) text.take(MAX_CHARS - 1) + "…" else text

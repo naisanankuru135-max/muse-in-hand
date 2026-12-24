@@ -47,7 +47,8 @@ class PilotAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         lastEventMs = SystemClock.uptimeMillis()
-        if (current !== this || event == null || !PaymentStop.matches(event.eventType, event.packageName)) return
+        val forceStop = museDive.prefs.policy.value.forceStopPackages
+        if (current !== this || event == null || !PaymentStop.matches(event.eventType, event.packageName, forceStop)) return
         // Preserve shouldRun so the owner can restart the link by re-enabling accessibility.
         disableSelf()
         clear()

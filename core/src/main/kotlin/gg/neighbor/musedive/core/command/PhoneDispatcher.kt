@@ -1,12 +1,15 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive.core.command
 
+import gg.neighbor.musedive.core.DeviceProfile
 import gg.neighbor.musedive.core.command.ActionResults.Companion.fail
 import gg.neighbor.musedive.core.link.GadgetTools
 import gg.neighbor.musedive.core.plan.PlanExecutor
 import gg.neighbor.musedive.core.plan.PlanText
+import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -29,7 +32,7 @@ interface CommandListener {
 
 /**
  * Carries out Muse's `phone.*`, `camera.capture` and `device.health` calls on [phone], one at a time in arrival
- * order, and answers with the iPhone's result shapes. `device.guide` is answered by the session itself.
+ * order. `device.guide` is answered by the session itself.
  */
 class PhoneDispatcher(
     private val phone: PhoneActions,
@@ -39,30 +42,62 @@ class PhoneDispatcher(
     upload: suspend (ByteArray) -> String? = { null },
     private val listener: CommandListener = CommandListener.None,
     val trace: CommandTrace = CommandTrace(),
+    private val deviceProfile: () -> DeviceProfile = { DeviceProfile() },
+    private val approvalHandler: ApprovalHandler? = null,
+    private val onAudit: (AuditEntry) -> Unit = {},
+    private val epochNowMs: () -> Long = { System.currentTimeMillis() },
+    private val appVersion: String = "",
 ) {
     private val gate = CommandGate()
     private val results = ActionResults(phone, clock, owner)
     private val actions = ActionCommands(phone, clock, results, owner)
     private val typing = TypeCommand(phone, clock, results, actions)
-    private val screens = ScreenCommands(phone, results, owner, museConnected, upload)
+    private val screens = ScreenCommands(phone, results, owner, museConnected, upload, deviceProfile, trace, appVersion)
     @Volatile private var running: Deferred<JsonObject>? = null
     @Volatile private var stopping = false
 
     suspend fun handle(command: String, params: JsonObject): JsonObject {
-        if (command == "device.health") return screens.health()
-        if (command !in GadgetTools.names) return fail("unknown command: $command")
+        val profile = deviceProfile()
+        if (command == "device.health") return withDeviceIdentity(screens.health(), profile)
+        if (command !in GadgetTools.names) return withDeviceIdentity(fail("unknown command: $command"), profile)
+        val parsed = Params(params)
         val arrived = clock.nowMs()
+        val arrivedEpoch = epochNowMs()
+        val argMeta = AuditSanitizer.argMeta(command, parsed)
+        val statusBefore = phone.deviceStatus()
         val ticket = gate.reserve(CommandLimits.queueLimitMs(GadgetTools.timeoutSeconds(command), command))
         listener.started(command)
         if (!gate.enter(ticket)) {
-            return done(command, arrived, fail("another phone action is still running (queue timeout)"))
+            val res = withDeviceIdentity(fail("another phone action is still running (queue timeout)"), profile)
+            return done(command, arrived, arrivedEpoch, statusBefore, argMeta, null, profile, res)
         }
+        var approvalResult: String? = null
         val result = try {
-            notAllowed(command) ?: stoppable { perform(command, Params(params), arrived) }
+            val blocked = notAllowed(command)
+            if (blocked != null) {
+                blocked
+            } else {
+                val policy = owner()
+                val liveStatus = phone.deviceStatus()
+                val woke = if (!liveStatus.screenOn && policy.wakeScreenEnabled) phone.wakeScreen() else true
+                try {
+                    if (!woke) {
+                        fail("could not wake screen")
+                    } else {
+                        val approvalError = checkApproval(command, parsed, policy, liveStatus) { outcome ->
+                            approvalResult = outcome.wire
+                        }
+                        approvalError ?: stoppable { perform(command, parsed, arrived) }
+                    }
+                } finally {
+                    if (!liveStatus.screenOn && policy.wakeScreenEnabled) phone.releaseWake()
+                }
+            }
         } finally {
             gate.leave()
         }
-        return done(command, arrived, result)
+        val stamped = withDeviceIdentity(result, profile)
+        return done(command, arrived, arrivedEpoch, statusBefore, argMeta, approvalResult, profile, stamped)
     }
 
     /** The owner pressed Stop: the running command ends and the waiting ones are dropped. */
@@ -75,10 +110,63 @@ class PhoneDispatcher(
     /** Muse went away: what waits in line would run for no one. */
     fun museGone() = gate.expireAll()
 
-    private fun done(command: String, arrived: Long, result: JsonObject): JsonObject {
+    private suspend fun checkApproval(
+        command: String,
+        p: Params,
+        policy: OwnerPolicy,
+        status: PhoneStatus,
+        onOutcome: (ApprovalOutcome) -> Unit,
+    ): JsonObject? {
+        val handler = approvalHandler ?: return null
+        val snap = if (command == "phone.tap") results.readable() else null
+        val req = ApprovalChecker.evaluate(
+            command = command,
+            params = p,
+            snapshot = snap,
+            activePackage = status.foregroundPackage ?: phone.activePackage(),
+            activeAppName = status.foregroundAppName,
+            policy = policy,
+            nowMs = epochNowMs(),
+            id = UUID.randomUUID().toString(),
+        ) ?: return null
+        val outcome = handler.request(req)
+        onOutcome(outcome)
+        return when (outcome) {
+            ApprovalOutcome.APPROVED -> null
+            ApprovalOutcome.DENIED -> fail("action denied by the owner")
+            ApprovalOutcome.TIMED_OUT -> fail("action confirmation timed out (auto-denied)")
+        }
+    }
+
+    private fun done(
+        command: String,
+        arrived: Long,
+        arrivedEpoch: Long,
+        statusBefore: PhoneStatus,
+        argMeta: String,
+        approval: String?,
+        profile: DeviceProfile,
+        result: JsonObject,
+    ): JsonObject {
         val ok = result["ok"]?.jsonPrimitive?.boolean == true
         val error = (result["error"] as? JsonPrimitive)?.content
-        trace.note(CommandTrace.Entry(command, ok, CommandTrace.code(if (ok) null else error), clock.nowMs() - arrived, arrived))
+        val code = CommandTrace.code(if (ok) null else error)
+        val durationMs = (clock.nowMs() - arrived).coerceAtLeast(0L)
+        trace.note(CommandTrace.Entry(command, ok, code, durationMs, arrived))
+        onAudit(
+            AuditEntry(
+                atEpochMs = arrivedEpoch,
+                deviceName = profile.displayName,
+                packageName = statusBefore.foregroundPackage ?: phone.activePackage(),
+                appName = statusBefore.foregroundAppName,
+                command = command,
+                argMeta = argMeta,
+                ok = ok,
+                errorCode = if (ok) null else code,
+                approval = approval,
+                durationMs = durationMs,
+            ),
+        )
         listener.finished(command, ok)
         return result
     }
@@ -87,10 +175,22 @@ class PhoneDispatcher(
         if (!phone.readiness().accessibility) return fail(NOT_READY)
         val policy = owner()
         if (policy.paused) return fail("paused by the owner")
+        if (policy.readOnly && command !in READ_ONLY_ALLOWED) return fail(READ_ONLY)
+        val status = phone.deviceStatus()
+        if (status.locked) return fail(LOCKED)
+        if (!status.screenOn && !policy.wakeScreenEnabled) return fail(SCREEN_OFF)
         // Leaving a blocked app is allowed; its screen is still never read (ActionResults.readable).
         val leaves = command == "phone.home" || command == "phone.back" || command == "phone.open"
         if (!leaves && policy.blocksAny(phone.visiblePackages())) return fail(ActionCommands.BLOCKED)
         return null
+    }
+
+    private fun withDeviceIdentity(result: JsonObject, profile: DeviceProfile): JsonObject {
+        val existing = (result["payload"] as? JsonObject).orEmpty()
+        val payload = LinkedHashMap(existing)
+        payload["device_name"] = JsonPrimitive(profile.displayName)
+        payload["device_model"] = JsonPrimitive(profile.modelName)
+        return JsonObject(result + ("payload" to JsonObject(payload)))
     }
 
     private suspend fun stoppable(work: suspend () -> JsonObject): JsonObject = coroutineScope {
@@ -147,6 +247,10 @@ class PhoneDispatcher(
     }
 
     companion object {
-        const val NOT_READY = "Android not ready: turn on MuseDive in Settings > Accessibility"
+        const val NOT_READY = "Android not ready: turn on Muse in Hand in Settings > Accessibility"
+        const val READ_ONLY = "read-only mode is enabled by the owner"
+        const val LOCKED = "device is locked: unlock the phone first"
+        const val SCREEN_OFF = "screen is off (wake-screen is disabled in settings)"
+        val READ_ONLY_ALLOWED = setOf("phone.screen", "camera.capture")
     }
 }

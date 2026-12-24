@@ -1,15 +1,21 @@
-name: Build Muse in Hand Android APK
+name: Muse in Hand CI
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      build_apk:
+        description: Build and upload Debug APK artifact
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
-  build-apk:
+  verify:
     runs-on: ubuntu-latest
 
     steps:
@@ -23,6 +29,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Install Android NDK 27.2.12479018 for avatar native library
+        if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
         continue-on-error: true
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
@@ -37,12 +44,15 @@ jobs:
         run: ./gradlew :core:test :app:testDebugUnitTest --no-daemon
 
       - name: Build Debug APK
+        if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
         run: ./gradlew :app:assembleDebug --no-daemon
 
       - name: Copy APK with clean name
+        if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
         run: cp app/build/outputs/apk/debug/app-debug.apk MuseInHand-debug.apk
 
       - name: Upload Muse in Hand APK Artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
         uses: actions/upload-artifact@v4
         with:
           name: MuseInHand-debug-apk
