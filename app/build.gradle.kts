@@ -8,12 +8,12 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "gg.neighbor.musedive"
-        // 26: notification channels, startForegroundService and continued gestures (DESIGN.md "SDK levels").
+        applicationId = "gg.neighbor.museinhand"
+        // 26: notification channels, startForegroundService and continued gestures (UPSTREAM-DESIGN.md "SDK levels").
         minSdk = 26
         targetSdk = 36
-        versionCode = 102
-        versionName = "0.1.2"
+        versionCode = 10201
+        versionName = "0.1.2-ogawa.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -52,7 +52,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
-    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)

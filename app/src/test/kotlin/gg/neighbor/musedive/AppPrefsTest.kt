@@ -15,13 +15,4 @@ class AppPrefsTest {
         AppPrefs(app).setupStep = null
         assertEquals(null, AppPrefs(app).setupStep)
     }
-
-    @Test fun voiceChatSurvivesReopeningPreferences() {
-        val app = RuntimeEnvironment.getApplication()
-        val prefs = AppPrefs(app)
-        val chat = checkNotNull(prefs.voiceChat())
-        assertEquals(4, chat.version())
-        assertEquals(chat, prefs.voiceChat())
-        assertEquals(chat, AppPrefs(app).voiceChat())
-    }
 }

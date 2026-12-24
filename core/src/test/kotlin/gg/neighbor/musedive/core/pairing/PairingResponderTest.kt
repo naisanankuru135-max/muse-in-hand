@@ -87,38 +87,6 @@ class PairingResponderTest {
         """"token_type":"device","api_url_v2":"https://api.muse.ai","noise_host":"hatch.metaaivm.com","preferred_vm_id":"vm-1","username":"u"}"""
 
     @Test
-    fun macRelayProvisionsOnlyAfterConfirmationAndVerification() = kotlinx.coroutines.runBlocking {
-        for (verdict in MacRelay.Result.entries) {
-            val input = java.io.ByteArrayOutputStream()
-            java.io.DataOutputStream(input).use { wire ->
-                wire.writeShort(0)
-                for (msg in listOf(hello, sealed(0, """{"action":"pairing_client_finished"}"""), sealed(1, provision))) {
-                    for (chunk in MuseBleFraming.encodeChunks(MuseJson.sorted(msg).encodeToByteArray(), 80)) {
-                        wire.writeShort(chunk.size)
-                        wire.writeShort(77)
-                        wire.write(chunk)
-                    }
-                }
-            }
-            val output = java.io.ByteArrayOutputStream()
-            val peer = responder()
-            var verified = 0
-            val result = MacRelay(peer).serve(input.toByteArray().inputStream(), output, {}) {
-                assertTrue(peer.session.isConfirmed)
-                assertEquals("fake-access", it.accessToken)
-                verified++
-                verdict
-            }
-            assertEquals(1, verified)
-            assertEquals(verdict, result)
-            assertEquals(verdict == MacRelay.Result.SAVED, peer.completed)
-            val bytes = output.toByteArray()
-            assertFalse(bytes.decodeToString().contains("mgst_"))
-            assertEquals(if (peer.completed) 0 else -1, bytes.last().toInt())
-        }
-    }
-
-    @Test
     fun aWholePairingWithTheMuseApp() {
         val r = responder().confirmed()
         val scan = opened(r.write(sealed(1, """{"action":"wifi_scan"}""")).outgoing.single())

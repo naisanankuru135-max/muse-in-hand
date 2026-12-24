@@ -1,5 +1,5 @@
 <resources>
-    <string name="home_phase_ready">話せます</string>
+    <string name="home_phase_ready">使えます</string>
     <string name="home_phase_setup">はじめの設定</string>
     <string name="home_phase_off">接続していません</string>
     <string name="home_phase_paused">操作を一時停止中</string>

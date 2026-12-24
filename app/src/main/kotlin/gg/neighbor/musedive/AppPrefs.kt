@@ -4,7 +4,6 @@
 package gg.neighbor.musedive
 
 import android.content.Context
-import java.util.UUID
 import gg.neighbor.musedive.core.command.OwnerPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,17 +16,6 @@ class AppPrefs(context: Context) {
     var setupStep: String?
         get() = prefs.getString("setup_step", null)
         set(value) = prefs.edit().putString("setup_step", value).apply()
-
-    // Persist before sending the first note so a process restart cannot split the conversation.
-    @Synchronized
-    fun voiceChat(): UUID? {
-        val key = "voice_side_chat"
-        val saved = prefs.getString(key, null)
-        if (saved != null) return runCatching { UUID.fromString(saved) }.getOrNull()
-            ?.takeIf { it.version() == 4 && it.variant() == 2 && it.toString() == saved }
-        val id = UUID.randomUUID()
-        return id.takeIf { prefs.edit().putString(key, id.toString()).commit() }
-    }
 
     private val resident = MutableStateFlow(prefs.getBoolean("resident", true))
     val showAvatar = resident.asStateFlow()

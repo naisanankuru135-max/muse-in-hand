@@ -4,7 +4,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import gg.neighbor.musedive.AppStatus.Link
-import gg.neighbor.musedive.core.cue.TalkPhase
 import gg.neighbor.musedive.ui.HomePanel
 import gg.neighbor.musedive.ui.Shots
 import gg.neighbor.musedive.ui.shoot
@@ -21,15 +20,17 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = Shots.PHONE)
 class HomeShots {
     @get:Rule val compose = createComposeRule()
-    private val ready = HomeInputs(true, 0, Link.Ready, TalkPhase.IDLE, false, true, false)
+    private val ready = HomeInputs(true, 0, Link.Ready, false, true, false)
 
     @Test fun ready() {
-        var taps = 0
+        var paused = 0
         var hidden = false
         var stopped = false
-        compose.shoot("home") { HomePanel(HomeModel.of(ready), null, {}, {}, { taps++ }, toggle = { hidden = true }, quit = { stopped = true }) }
-        compose.onNodeWithText("Talk").performClick()
-        assertEquals(1, taps)
+        compose.shoot("home") {
+            HomePanel(HomeModel.of(ready), null, {}, {}, { paused++ }, toggle = { hidden = true }, quit = { stopped = true })
+        }
+        compose.onNodeWithText("Pause").performClick()
+        assertEquals(1, paused)
         compose.onNodeWithText("Put the avatar away").performClick()
         assertEquals(true, hidden)
         compose.onNodeWithText("Stop").performClick()
@@ -37,8 +38,8 @@ class HomeShots {
     }
 
     @Test @Config(qualifiers = "+ja-night")
-    fun listening() = compose.shoot("listening_ja") {
-        HomePanel(HomeModel.of(ready.copy(talk = TalkPhase.LISTENING)), null, {}, {}, {})
+    fun paused() = compose.shoot("paused_ja") {
+        HomePanel(HomeModel.of(ready.copy(paused = true)), null, {}, {}, {})
     }
 
     @Test @Config(qualifiers = "w320dp-h480dp-mdpi")

@@ -26,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 class DetailsShots {
     @get:Rule val compose = createComposeRule()
 
-    private val setup = SetupState(true, true, true, false, true, true)
+    private val setup = SetupState(true, true, false, true, true)
 
     @Test fun details() {
         compose.shoot("details") { DetailsScreen(setup, {}, {}, {}) }

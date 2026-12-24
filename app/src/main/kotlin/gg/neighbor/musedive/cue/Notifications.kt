@@ -12,9 +12,7 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import gg.neighbor.musedive.AppStatus
 import gg.neighbor.musedive.R
-import gg.neighbor.musedive.core.cue.TalkPhase
 import gg.neighbor.musedive.link.MuseLinkService
-import gg.neighbor.musedive.talk.TalkActivity
 import gg.neighbor.musedive.ui.MainActivity
 
 /** Channels and the notifications MuseDive posts (DESIGN.md 9). */
@@ -36,13 +34,9 @@ object Notifications {
         ))
     }
 
-    /** The foreground-service notification: link state, with Talk, Pause/Resume and Quit. */
-    fun link(context: Context, link: AppStatus.Link, paused: Boolean, phase: TalkPhase): Notification {
-        val title = when {
-            phase != TalkPhase.IDLE -> context.getString(talkText(phase))
-            paused -> context.getString(R.string.link_paused)
-            else -> context.getString(linkText(link))
-        }
+    /** The foreground-service notification: link state, with Pause/Resume and Quit. */
+    fun link(context: Context, link: AppStatus.Link, paused: Boolean): Notification {
+        val title = if (paused) context.getString(R.string.link_paused) else context.getString(linkText(link))
         val reason = (link as? AppStatus.Link.Retrying)?.reason
         return Notification.Builder(context, CHANNEL_LINK)
             .setSmallIcon(R.drawable.ic_talk)
@@ -51,7 +45,6 @@ object Notifications {
             .setContentIntent(openApp(context))
             .setOngoing(true)
             .setShowWhen(false)
-            .addAction(action(context, R.string.action_talk, talkIntent(context)))
             .addAction(action(context, if (paused) R.string.action_resume else R.string.action_pause,
                 MuseLinkService.pendingAction(context, if (paused) MuseLinkService.ACTION_RESUME else MuseLinkService.ACTION_PAUSE)))
             .addAction(action(context, R.string.action_quit, MuseLinkService.pendingAction(context, MuseLinkService.ACTION_QUIT)))
@@ -85,21 +78,6 @@ object Notifications {
         is AppStatus.Link.Retrying -> R.string.link_retrying
         AppStatus.Link.PairAgain -> R.string.link_pair_again
     }
-
-    fun talkText(phase: TalkPhase) = when (phase) {
-        TalkPhase.IDLE -> R.string.talk_idle
-        TalkPhase.PREPARING -> R.string.talk_preparing
-        TalkPhase.LISTENING -> R.string.talk_listening
-        TalkPhase.SENDING -> R.string.talk_sending
-        TalkPhase.THINKING -> R.string.talk_thinking
-        TalkPhase.ANSWERING -> R.string.talk_answering
-    }
-
-    /** Through the invisible TalkActivity, which can also take the microphone after a reboot. */
-    fun talkIntent(context: Context): PendingIntent = PendingIntent.getActivity(
-        context, 10, Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
 
     private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
         context, 11, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,

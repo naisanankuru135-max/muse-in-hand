@@ -3,7 +3,6 @@
 
 package gg.neighbor.musedive.ui
 
-import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -22,7 +21,6 @@ import gg.neighbor.musedive.museDive
 data class SetupState(
     val agreed: Boolean,
     val accessibility: Boolean,
-    val microphone: Boolean,
     val notifications: Boolean,
     val battery: Boolean,
     val paired: Boolean,
@@ -36,10 +34,9 @@ data class SetupState(
             return SetupState(
                 agreed = context.museDive.prefs.agreed.value,
                 accessibility = accessibilityOn(context),
-                microphone = granted(context, Manifest.permission.RECORD_AUDIO),
                 notifications = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled() &&
                     (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                        granted(context, Manifest.permission.POST_NOTIFICATIONS)),
+                        granted(context, android.Manifest.permission.POST_NOTIFICATIONS)),
                 battery = power.isIgnoringBatteryOptimizations(context.packageName),
                 paired = context.museDive.pairing.paired.value,
             )

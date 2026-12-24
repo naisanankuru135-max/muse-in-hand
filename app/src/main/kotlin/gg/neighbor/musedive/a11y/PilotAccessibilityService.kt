@@ -10,8 +10,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
-import gg.neighbor.musedive.talk.TalkActivity
-import gg.neighbor.musedive.talk.TalkTrigger
+import gg.neighbor.musedive.ui.MainActivity
 
 /**
  * MuseDive's hands and eyes on Android. It watches for payment windows, times the settle wait and answers the
@@ -25,7 +24,9 @@ class PilotAccessibilityService : AccessibilityService() {
 
     private val buttonCallback = object : AccessibilityButtonController.AccessibilityButtonCallback() {
         override fun onClicked(controller: AccessibilityButtonController) {
-            TalkTrigger.press(this@PilotAccessibilityService)
+            runCatching {
+                startActivity(Intent(this@PilotAccessibilityService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
         }
     }
 
@@ -39,12 +40,8 @@ class PilotAccessibilityService : AccessibilityService() {
         accessibilityButtonController.registerAccessibilityButtonCallback(buttonCallback)
         // Accessibility services are started by the system after a reboot and may start the link from the background.
         val prefs = museDive.prefs
-        if (prefs.agreed.value && prefs.shouldRun && !MuseLinkService.running.value && !MuseLinkService.start(this, withMicrophone = false)) {
-            // Android refused the background start: an accessibility service may open an activity, and the
-            // invisible TalkActivity starts the link from the foreground.
-            runCatching {
-                startActivity(TalkTrigger.intent(this).putExtra(TalkActivity.EXTRA_START_ONLY, true))
-            }
+        if (prefs.agreed.value && prefs.shouldRun && !MuseLinkService.running.value) {
+            MuseLinkService.start(this)
         }
     }
 

@@ -6,7 +6,6 @@ package gg.neighbor.musedive
 import android.app.Application
 import android.content.Context
 import gg.neighbor.musedive.core.command.CommandTrace
-import gg.neighbor.musedive.core.cue.TalkPhase
 import gg.neighbor.musedive.cue.Notifications
 import gg.neighbor.musedive.link.PairingStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,9 +36,6 @@ class AppStatus {
     }
 
     val link = MutableStateFlow<Link>(Link.Off)
-    val talk = MutableStateFlow(TalkPhase.IDLE)
-    val heard = MutableStateFlow("")
-    val reply = MutableStateFlow("")
     /** Muse is acting on the phone: from its first command of a job until the finished notice. */
     val working = MutableStateFlow(false)
     /** A finished notice shown inside the app while it is in front, instead of a notification. */

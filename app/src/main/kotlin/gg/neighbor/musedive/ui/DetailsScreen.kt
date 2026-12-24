@@ -53,9 +53,6 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
     val app = context.museDive
     val link by app.status.link.collectAsState()
     val trace by app.status.trace.entries.collectAsState()
-    val heard by app.status.heard.collectAsState()
-    val reply by app.status.reply.collectAsState()
-    val hasTurn = heard.isNotBlank() || reply.isNotBlank()
     val policy by app.prefs.policy.collectAsState()
     val running by MuseLinkService.running.collectAsState()
     val apps = remember {
@@ -92,7 +89,7 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
                         when {
                             !on -> MuseLinkService.quit(context)
                             !setup.essentials -> onSetup()
-                            else -> MuseLinkService.start(context, withMicrophone = setup.microphone)
+                            else -> MuseLinkService.start(context)
                         }
                     }
                     Toggle(stringResource(R.string.home_pause), policy.paused, app.prefs::setPaused)
@@ -100,7 +97,6 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
                 SectionHeading("03", stringResource(R.string.details_setup))
                 Module {
                     SetupLamp(R.string.setup_accessibility, setup.accessibility)
-                    SetupLamp(R.string.setup_mic, setup.microphone)
                     SetupLamp(R.string.setup_notifications, setup.notifications)
                     SetupLamp(R.string.setup_battery, setup.battery)
                     SetupLamp(R.string.setup_pairing, setup.paired)
@@ -108,14 +104,7 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
                     ActionRow(stringResource(R.string.pair_title), if (setup.agreed) onPair else onSetup, outward = false)
                     if (setup.paired) Key(stringResource(R.string.details_forget), { confirm = true })
                 }
-                if (hasTurn) {
-                    SectionHeading("04", stringResource(R.string.details_last_turn))
-                    Module {
-                        if (heard.isNotBlank()) Text(stringResource(R.string.home_you, heard))
-                        if (reply.isNotBlank()) Text(stringResource(R.string.home_muse, reply))
-                    }
-                }
-                SectionHeading(if (hasTurn) "05" else "04", stringResource(R.string.details_commands))
+                SectionHeading("04", stringResource(R.string.details_commands))
                 if (trace.isEmpty()) Text(stringResource(R.string.details_no_commands), style = MuseType.note)
             }
             items(trace) { entry ->
@@ -126,7 +115,7 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
                 )
             }
             item {
-                SectionHeading(if (hasTurn) "06" else "05", stringResource(R.string.details_blocked))
+                SectionHeading("05", stringResource(R.string.details_blocked))
                 Text(stringResource(R.string.details_blocked_body), style = MuseType.note)
             }
             items(apps, key = { it.packageName + "/" + it.label }) { launcher ->

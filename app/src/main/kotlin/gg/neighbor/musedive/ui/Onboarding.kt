@@ -48,7 +48,6 @@ internal enum class Step(val title: Int, val body: Int) {
     WELCOME(R.string.step_welcome_title, R.string.step_welcome_body),
     DISCLOSURE(R.string.step_disclosure_title, R.string.step_disclosure_body),
     ACCESSIBILITY(R.string.step_a11y_title, R.string.step_a11y_body),
-    MICROPHONE(R.string.step_mic_title, R.string.step_mic_body),
     NOTIFICATIONS(R.string.step_notif_title, R.string.step_notif_body),
     BATTERY(R.string.step_battery_title, R.string.step_battery_body),
     PAIRING(R.string.step_pair_title, R.string.step_pair_body),
@@ -57,7 +56,7 @@ internal enum class Step(val title: Int, val body: Int) {
 }
 
 internal enum class SetupAction {
-    BACK, NEXT, AGREE, DECLINE, ACCESSIBILITY, APP_INFO, MIC, NOTIFY, BATTERY, PAIR, TILE, ASSISTANT, START, HOME,
+    BACK, NEXT, AGREE, DECLINE, ACCESSIBILITY, APP_INFO, NOTIFY, BATTERY, PAIR, TILE, START, HOME,
 }
 
 @Composable
@@ -93,7 +92,6 @@ fun Onboarding(resumes: Int, onPair: () -> Unit, onDone: () -> Unit) {
             }
             SetupAction.ACCESSIBILITY -> SettingsLinks.open(context, SettingsLinks.accessibility())
             SetupAction.APP_INFO -> SettingsLinks.open(context, SettingsLinks.appInfo(context))
-            SetupAction.MIC -> permission.launch(Manifest.permission.RECORD_AUDIO)
             SetupAction.NOTIFY -> if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             SetupAction.BATTERY -> SettingsLinks.open(context, SettingsLinks.battery())
             SetupAction.PAIR -> onPair()
@@ -105,9 +103,8 @@ fun Onboarding(resumes: Int, onPair: () -> Unit, onDone: () -> Unit) {
                     context.mainExecutor,
                 ) { }
             }
-            SetupAction.ASSISTANT -> SettingsLinks.open(context, SettingsLinks.defaultApps())
             SetupAction.START -> {
-                if (state.essentials) MuseLinkService.start(context, withMicrophone = state.microphone)
+                if (state.essentials) MuseLinkService.start(context)
                 onDone()
             }
             SetupAction.HOME -> onDone()
@@ -121,7 +118,6 @@ internal fun SetupPage(requested: Step, state: SetupState, act: (SetupAction) ->
     val step = if (!state.agreed && requested > Step.DISCLOSURE) Step.DISCLOSURE else requested
     val granted = when (step) {
         Step.ACCESSIBILITY -> state.accessibility
-        Step.MICROPHONE -> state.microphone
         Step.NOTIFICATIONS -> state.notifications
         Step.BATTERY -> state.battery
         Step.PAIRING -> state.paired
@@ -162,12 +158,6 @@ internal fun SetupPage(requested: Step, state: SetupState, act: (SetupAction) ->
                     ActionRow(stringResource(R.string.open_app_info), { act(SetupAction.APP_INFO) })
                 }
             }
-            if (step == Step.BUTTON) {
-                Module(Modifier.padding(top = Space.l)) {
-                    Text(stringResource(R.string.assistant_body), style = MuseType.note)
-                    ActionRow(stringResource(R.string.assistant_settings), { act(SetupAction.ASSISTANT) })
-                }
-            }
             Spacer(Modifier.height(Space.xl))
             when (step) {
                 Step.DISCLOSURE -> {
@@ -188,10 +178,9 @@ internal fun SetupPage(requested: Step, state: SetupState, act: (SetupAction) ->
 private fun StepControls(step: Step, act: (SetupAction) -> Unit) {
     when (step) {
         Step.ACCESSIBILITY -> SetupKey(R.string.open_settings, SetupAction.ACCESSIBILITY, act)
-        Step.MICROPHONE, Step.NOTIFICATIONS -> {
-            val mic = step == Step.MICROPHONE
-            if (mic || Build.VERSION.SDK_INT >= 33) {
-                SetupKey(R.string.allow, if (mic) SetupAction.MIC else SetupAction.NOTIFY, act)
+        Step.NOTIFICATIONS -> {
+            if (Build.VERSION.SDK_INT >= 33) {
+                SetupKey(R.string.allow, SetupAction.NOTIFY, act)
             }
             Text(stringResource(R.string.setup_denied), style = MuseType.small, color = LocalPalette.current.ink2)
             ActionRow(stringResource(R.string.open_app_info), { act(SetupAction.APP_INFO) })

@@ -9,10 +9,9 @@ import android.view.*
 import android.view.WindowManager.LayoutParams as Params
 import gg.neighbor.musedive.R
 import gg.neighbor.musedive.avatar.*
-import gg.neighbor.musedive.core.cue.TalkPhase
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
-import gg.neighbor.musedive.talk.TalkTrigger
+import gg.neighbor.musedive.ui.MainActivity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -29,7 +28,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     private val flagsBase = Params.FLAG_NOT_FOCUSABLE or Params.FLAG_NOT_TOUCH_MODAL
     private val params = Params(0, 0, Params.TYPE_ACCESSIBILITY_OVERLAY, flagsBase, PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.TOP or Gravity.LEFT
-        title = "MuseDive avatar"
+        title = "Muse in Hand avatar"
     }
     private val scope = MainScope()
     private val screen = MutableStateFlow(true)
@@ -53,8 +52,8 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
             agreed && paired && running && !front && !policy.paused
         }
         scope.launch {
-            combine(allowed, screen, app.prefs.showAvatar, app.status.talk, app.status.working) {
-                ok, awake, resident, phase, working -> update(ok && awake, resident, phase, working)
+            combine(allowed, screen, app.prefs.showAvatar, app.status.working) {
+                ok, awake, resident, working -> update(ok && awake, resident, working)
             }.collect()
         }
     }
@@ -71,26 +70,15 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     }
 
     private var look = MuseLook(MuseMode.IDLE)
-    fun update(allowed: Boolean, resident: Boolean, phase: TalkPhase, working: Boolean) {
-        val active = phase != TalkPhase.IDLE
+    fun update(allowed: Boolean, resident: Boolean, working: Boolean) {
         if (!resident && tucked) setTucked(false)
-        if (!active || resident) suppressed = false
-        if (!allowed || suppressed || (!resident && !active) || !MusePixel.available) return hide()
-        peeking = tucked && !active
-        look = MuseLook(when (phase) {
-            TalkPhase.IDLE -> if (working) MuseMode.THINKING else MuseMode.IDLE
-            TalkPhase.PREPARING -> MuseMode.BOOT
-            TalkPhase.LISTENING -> MuseMode.LISTENING
-            TalkPhase.ANSWERING -> MuseMode.SPEAKING
-            else -> MuseMode.THINKING
-        }, working)
-        contentDescription = service.getString(when {
-            peeking -> R.string.avatar_show
-            phase == TalkPhase.LISTENING -> R.string.home_send
-            else -> R.string.home_talk
-        })
+        if (resident) suppressed = false
+        if (!allowed || suppressed || !resident || !MusePixel.available) return hide()
+        peeking = tucked
+        look = MuseLook(if (working) MuseMode.THINKING else MuseMode.IDLE, working)
+        contentDescription = service.getString(if (peeking) R.string.avatar_show else R.string.app_name)
         params.flags = flagsBase or if (working) Params.FLAG_NOT_TOUCHABLE else 0
-        params.width = dp(if (active) 124 else if (peeking) 48 else 84)
+        params.width = dp(if (peeking) 48 else 84)
         params.height = params.width
         place()
         if (parent == null) {
@@ -135,7 +123,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     }
 
     private fun refresh() {
-        update(true, app.prefs.showAvatar.value, app.status.talk.value, app.status.working.value)
+        update(true, app.prefs.showAvatar.value, app.status.working.value)
     }
 
     init {
@@ -143,7 +131,11 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
             if (peeking) {
                 setTucked(false)
                 refresh()
-            } else TalkTrigger.press(service)
+            } else {
+                runCatching {
+                    service.startActivity(Intent(service, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
         }
         setOnLongClickListener {
             held = true

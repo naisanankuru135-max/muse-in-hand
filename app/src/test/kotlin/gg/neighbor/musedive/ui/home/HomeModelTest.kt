@@ -1,13 +1,9 @@
-// Copyright 2026 notef
-// SPDX-License-Identifier: Apache-2.0
-
 package gg.neighbor.musedive.ui.home
 
 import gg.neighbor.musedive.AppStatus.Link
 import gg.neighbor.musedive.R
 import gg.neighbor.musedive.avatar.MuseLook
 import gg.neighbor.musedive.avatar.MuseMode
-import gg.neighbor.musedive.core.cue.TalkPhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,15 +12,19 @@ import org.junit.Test
 
 class HomeModelTest {
     private val ready = HomeInputs(
-        essentials = true, stepsLeft = 0, link = Link.Ready, talk = TalkPhase.IDLE,
-        paused = false, running = true, working = false,
+        essentials = true,
+        stepsLeft = 0,
+        link = Link.Ready,
+        paused = false,
+        running = true,
+        working = false,
     )
 
     @Test
-    fun readyRestsAndOffersTalk() {
+    fun readyShowsIdleAvatarAndOffersPause() {
         val home = HomeModel.of(ready)
         assertEquals(MuseLook(MuseMode.IDLE), home.look)
-        assertEquals(Primary.TALK, home.primary)
+        assertEquals(Primary.PAUSE, home.primary)
         assertEquals(R.string.home_phase_ready, home.phase)
         assertFalse(home.problem)
         assertNull(home.stepsLeft)
@@ -32,7 +32,7 @@ class HomeModelTest {
 
     @Test
     fun unfinishedEssentialsLeadToSetupAndMuseSleeps() {
-        val home = HomeModel.of(ready.copy(essentials = false, stepsLeft = 4, link = Link.NotPaired, running = false))
+        val home = HomeModel.of(ready.copy(essentials = false, stepsLeft = 2, link = Link.NotPaired, running = false))
         assertEquals(Primary.SETUP, home.primary)
         assertEquals(MuseMode.OFF, home.look.mode)
         assertEquals(R.string.home_phase_setup, home.phase)
@@ -58,7 +58,7 @@ class HomeModelTest {
         val retrying = HomeModel.of(ready.copy(link = Link.Retrying("timeout")))
         assertEquals(MuseMode.BOOT, retrying.look.mode)
         assertEquals("timeout", retrying.raw)
-        assertEquals(Primary.TALK, retrying.primary)
+        assertEquals(Primary.PAUSE, retrying.primary)
     }
 
     @Test
@@ -86,39 +86,12 @@ class HomeModelTest {
     }
 
     @Test
-    fun aTurnFollowsTheTalkPhase() {
-        fun at(phase: TalkPhase) = HomeModel.of(ready.copy(talk = phase))
-        assertEquals(MuseMode.BOOT, at(TalkPhase.PREPARING).look.mode)
-        assertEquals(MuseMode.LISTENING, at(TalkPhase.LISTENING).look.mode)
-        assertEquals(MuseMode.THINKING, at(TalkPhase.SENDING).look.mode)
-        assertEquals(MuseMode.THINKING, at(TalkPhase.THINKING).look.mode)
-        assertEquals(MuseMode.SPEAKING, at(TalkPhase.ANSWERING).look.mode)
-        assertEquals(Primary.SEND, at(TalkPhase.LISTENING).primary)
-        assertEquals(Primary.SEND, at(TalkPhase.PREPARING).primary)
-        assertEquals(Primary.TALK, at(TalkPhase.ANSWERING).primary)
-        assertTrue(at(TalkPhase.THINKING).talking)
-        assertFalse(at(TalkPhase.IDLE).talking)
-    }
-
-    @Test
-    fun stopWinsWhileMuseWorksDuringATurn() {
-        val home = HomeModel.of(ready.copy(working = true, talk = TalkPhase.ANSWERING))
-        assertEquals(Primary.STOP, home.primary)
-        assertEquals(MuseMode.SPEAKING, home.look.mode)
-    }
-
-    @Test
     fun pauseWinsOverWork() {
         assertEquals(Primary.RESUME, HomeModel.of(ready.copy(paused = true, working = true)).primary)
     }
 
-    @Test fun setupBeforeResumeWhenConsentMissing() {
+    @Test
+    fun setupBeforeResumeWhenConsentMissing() {
         assertEquals(Primary.SETUP, HomeModel.of(ready.copy(essentials = false, paused = true)).primary)
-    }
-
-    @Test fun noMicRoutesToSetupButDoesNotHideStop() {
-        val silent = ready.copy(microphone = false)
-        assertEquals(Primary.SETUP, HomeModel.of(silent).primary)
-        assertEquals(Primary.STOP, HomeModel.of(silent.copy(working = true)).primary)
     }
 }

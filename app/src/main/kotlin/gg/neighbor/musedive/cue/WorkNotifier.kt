@@ -13,6 +13,7 @@ import gg.neighbor.musedive.Finish
 import gg.neighbor.musedive.R
 import gg.neighbor.musedive.core.command.CommandListener
 import gg.neighbor.musedive.core.cue.FinishNotice
+import gg.neighbor.musedive.core.cue.TalkPhase
 import gg.neighbor.musedive.core.cue.WorkCue
 import gg.neighbor.musedive.museDive
 
@@ -57,12 +58,12 @@ class WorkNotifier(private val context: Context) : CommandListener {
     /** Called about twice a second by the link service. */
     fun tick() {
         val event = synchronized(lock) {
-            val result = cue.check(now(), atWork, status.talk.value) as? WorkCue.Event.Finished ?: return
+            val result = cue.check(now(), atWork, TalkPhase.IDLE) as? WorkCue.Event.Finished ?: return
             status.working.value = false
             manager.cancel(Notifications.ID_WORK)
             result
         }
-        if (!WorkCue.maySound(status.talk.value)) return
+        if (!WorkCue.maySound(TalkPhase.IDLE)) return
         val (title, body) = when (val content = FinishNotice.content(event.ok, event.reply)) {
             is FinishNotice.Content.Reply -> context.getString(R.string.result_reply_title) to content.message
             is FinishNotice.Content.Mark -> if (content.ok) {
