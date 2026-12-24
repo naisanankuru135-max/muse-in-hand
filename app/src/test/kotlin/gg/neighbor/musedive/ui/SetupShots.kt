@@ -30,7 +30,7 @@ class SetupShots {
 
     @Test fun deviceStepShowsColorsAndLevels() {
         compose.shoot("setup_device") { SetupPage(Step.DEVICE, initial) {} }
-        compose.onNodeWithText("予備端末").assertIsDisplayed()
+        compose.onNodeWithText("✓ 予備端末").assertIsDisplayed()
         compose.onNodeWithText("本命端末").assertIsDisplayed()
     }
 
@@ -50,7 +50,7 @@ class SetupShots {
 
     @Test fun restrictedShowsOrderedSteps() {
         compose.shoot("setup_accessibility_ja") { SetupPage(Step.ACCESSIBILITY, initial.copy(agreed = true)) {} }
-        compose.onNodeWithText("制限付き設定", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("スイッチが押せないとき（制限付き設定）").assertIsDisplayed()
         compose.onNodeWithText("アプリ情報を開く").assertIsDisplayed()
     }
 
