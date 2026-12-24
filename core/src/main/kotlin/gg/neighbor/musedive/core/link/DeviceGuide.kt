@@ -29,7 +29,7 @@ object DeviceGuide {
         - **Lock screen:** Muse in Hand never unlocks the phone. Locked commands fail with a reason.
         - **Wake screen:** Disabled by default per device. When enabled and the phone is unlocked, the screen wakes only for the duration of the command.
         - **Read-only mode:** Allows `device.health`, `device.guide`, `phone.screen`, and `camera.capture` only; all action tools are rejected.
-        - **Owner confirmation:** Risky actions (danger words, Enter submission, protected apps) wait up to 90 seconds for owner approval and auto-deny on timeout or denial.
+        - **Owner confirmation:** Only high-risk actions (purchase/payment confirmation, data deletion, account/security changes) prompt by default and wait up to 90 seconds, auto-denying on timeout or denial. Normal typing, Enter, search, and regular taps run without prompting (Enter and protected-app confirmation are opt-in and off by default).
         - **Blocked apps:** Screen text and images are never returned while a blocked app is on screen.
     """.trimIndent()
 }

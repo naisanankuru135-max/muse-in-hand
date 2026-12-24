@@ -147,7 +147,7 @@ fun HomeScreen(
                     app.approvals.cancelAll()
                     context.startService(Intent(context, MuseLinkService::class.java).setAction(MuseLinkService.ACTION_STOP_WORK))
                 }
-                Primary.START -> MuseLinkService.start(context)
+                Primary.START -> MuseLinkService.start(context, withMicrophone = true)
                 Primary.SETUP -> onSetup()
                 Primary.PAIR -> onPair()
             }

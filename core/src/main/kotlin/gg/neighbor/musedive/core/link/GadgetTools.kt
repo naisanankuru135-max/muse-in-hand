@@ -33,7 +33,7 @@ object GadgetTools {
                 param("upload", "boolean", "Also upload JPEG to the per-device path on the Muse VM (default true).")
                 param("crop", "object", "Optional crop region in dp: {x, y, w, h}. Clamped to screen bounds; cropped from full resolution before encoding.")
             })
-        tool("phone.tap", "Tap a point (x, y) in dp or an exact or partial screen text label. High-risk taps may wait up to 90s for owner confirmation.$RESULT", 120000,
+        tool("phone.tap", "Tap a point (x, y) in dp or an exact or partial screen text label. High-risk taps (purchase/delete/account) may wait up to 90s for owner confirmation.$RESULT", 45000,
             optional = {
                 param("x", "number", "Horizontal coordinate in dp (0..width, e.g. 0..411).")
                 param("y", "number", "Vertical coordinate in dp (0..height, e.g. 0..914).")
@@ -48,7 +48,7 @@ object GadgetTools {
                 "press Enter in one call (may wait up to 90s for owner confirmation). Japanese, emoji and newlines go in one step. Returns method, committed (true when the field " +
                 "reads back the text), tapped_x and tapped_y when tapped, and enter_sent when Enter was asked. Failures include " +
                 "payload.stage (focus, insert, verify or enter). If committed is false, check the field before retrying; if Enter " +
-                "failed after committed=true, do not type the text again.$RESULT", 120000,
+                "failed after committed=true, do not type the text again.$RESULT", 60000,
             required = { param("text", "string", "Exact UTF-8 text to enter (supports Japanese, Kanji, English, spaces, emoji, newlines).") },
             optional = {
                 param("x", "number", "Field x in dp, paired with y.")
@@ -62,9 +62,9 @@ object GadgetTools {
                     "auto (default) tries set_text, then paste, then ime until the text is verified. Explicit options are set_text, " +
                         "paste and ime (Android 13 or later). iPhone names map: keyboard_ext to set_text, clipboard_hop to paste, hid and romaji to ime.")
             })
-        tool("phone.key", "Press a key or shortcut (e.g. enter, backspace, back, home, recents, notifications, ctrl+a, ctrl+v). Enter may wait up to 90s for owner confirmation.$RESULT", 120000,
+        tool("phone.key", "Press a key or shortcut (e.g. enter, backspace, back, home, recents, notifications, ctrl+a, ctrl+v).$RESULT", 15000,
             required = { param("key", "string", "Key name or modifier combo joined by +.") })
-        tool("phone.swipe", "Swipe by direction or from (from_x, from_y) to (to_x, to_y) in dp.$RESULT", 120000,
+        tool("phone.swipe", "Swipe by direction or from (from_x, from_y) to (to_x, to_y) in dp.$RESULT", 30000,
             optional = {
                 param("direction", "string", "Scroll/swipe direction: down, up, left, right.")
                 param("from_x", "number", "Start x in dp.")
@@ -73,7 +73,7 @@ object GadgetTools {
                 param("to_y", "number", "End y in dp.")
                 param("speed", "integer", "Gesture speed 1..40 (default 12).")
             })
-        tool("phone.open", "Open an installed app by its launcher name or package name.$RESULT", 120000,
+        tool("phone.open", "Open an installed app by its launcher name or package name.$RESULT", 45000,
             required = {
                 param("name", "string",
                     "App name as shown under its icon on this phone, or its package name (e.g. com.android.settings). " +

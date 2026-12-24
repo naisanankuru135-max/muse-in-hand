@@ -3,11 +3,13 @@
 
 package gg.neighbor.musedive.link
 
+import android.Manifest
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -122,7 +124,7 @@ class MuseLinkService : Service() {
                 stopSelf()
             }
             else -> {
-                if (!promote()) {
+                if (!promote(intent?.getBooleanExtra(EXTRA_MIC, false) == true)) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -138,6 +140,9 @@ class MuseLinkService : Service() {
         recordDisconnect("service_destroyed")
         instance = null
         running.value = false
+        micServiceActive.value = false
+        foregroundServiceType.value = "stopped"
+        app.linkDiagnostics.noteServiceState("stopped", false)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
         app.approvals.cancelAll()
         dispatcher.stopAll()
@@ -284,20 +289,43 @@ class MuseLinkService : Service() {
         return if (session.uploadFile(path, jpeg, path.substringAfterLast('/'), "image/jpeg")) path else null
     }
 
-    /** Starts the foreground service with `specialUse` to keep the Muse gadget link alive. */
-    private fun promote(): Boolean {
+    /**
+     * Starts the foreground service with `specialUse|microphone` only when started visibly with `RECORD_AUDIO`
+     * granted (matching upstream v0.1.2 keep-alive behavior; audio is never recorded just to keep the link alive).
+     * Falls back to `specialUse` alone on background starts, missing permission, or `SecurityException`.
+     */
+    private fun promote(withMic: Boolean): Boolean {
         val notification = Notifications.link(
             this,
             app.status.link.value,
             app.prefs.policy.value.paused,
             app.prefs.deviceProfile.value.displayName,
         )
+        val micAllowed = withMic && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         return try {
+            val activeMic: Boolean
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(Notifications.ID_LINK, notification)
+                activeMic = micAllowed
             } else {
-                startForeground(Notifications.ID_LINK, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                val special = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                activeMic = if (micAllowed) {
+                    try {
+                        startForeground(Notifications.ID_LINK, notification, special or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                        true
+                    } catch (_: SecurityException) {
+                        startForeground(Notifications.ID_LINK, notification, special)
+                        false
+                    }
+                } else {
+                    startForeground(Notifications.ID_LINK, notification, special)
+                    false
+                }
             }
+            val typeLabel = if (activeMic) "special_use+microphone" else "special_use"
+            micServiceActive.value = activeMic
+            foregroundServiceType.value = typeLabel
+            app.linkDiagnostics.noteServiceState(typeLabel, activeMic)
             true
         } catch (e: IllegalStateException) {
             // Android 12+ refuses a foreground start from the background (e.g. a sticky restart).
@@ -314,16 +342,21 @@ class MuseLinkService : Service() {
         const val ACTION_APPROVE = "gg.neighbor.musedive.APPROVE"
         const val ACTION_DENY = "gg.neighbor.musedive.DENY"
         const val EXTRA_REQUEST_ID = "request_id"
+        private const val EXTRA_MIC = "microphone"
         private const val TICK_MS = 500L
         private const val LOAD_RETRY_MS = 5_000L
 
         val running = MutableStateFlow(false)
+        val micServiceActive = MutableStateFlow(false)
+        val foregroundServiceType = MutableStateFlow("stopped")
         @Volatile var instance: MuseLinkService? = null
             private set
 
         /** False when Android refuses a foreground start from the background (Android 12+). */
-        fun start(context: Context): Boolean {
-            val intent = Intent(context, MuseLinkService::class.java).setAction(ACTION_START)
+        fun start(context: Context, withMicrophone: Boolean = false): Boolean {
+            val intent = Intent(context, MuseLinkService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_MIC, withMicrophone)
             return runCatching { context.startForegroundService(intent) }.isSuccess
         }
 

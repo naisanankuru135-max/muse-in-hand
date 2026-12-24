@@ -76,36 +76,45 @@ class PhoneDispatcher(
         val argMeta = AuditSanitizer.argMeta(command, parsed)
         val ticket = gate.reserve(CommandLimits.queueLimitMs(GadgetTools.timeoutSeconds(command), command))
         yield()
-        val statusBefore = phone.deviceStatus()
         listener.started(command)
         if (!gate.enter(ticket)) {
+            val fallbackStatus = PhoneStatus(foregroundPackage = phone.activePackage())
             val res = withDeviceIdentity(fail("another phone action is still running (queue timeout)"), profile)
-            return done(command, arrived, arrivedEpoch, statusBefore, argMeta, null, profile, res)
+            return done(command, arrived, arrivedEpoch, fallbackStatus, argMeta, null, profile, res)
         }
+        var statusBefore = PhoneStatus(foregroundPackage = phone.activePackage())
         var approvalResult: String? = null
         val result = try {
-            val blocked = notAllowed(command)
+            val policy = owner()
+            val status = phone.deviceStatus()
+            statusBefore = status
+            val blocked = notAllowed(command, policy, status)
             if (blocked != null) {
                 blocked
             } else {
-                val policy = owner()
-                val liveStatus = phone.deviceStatus()
-                val woke = if (!liveStatus.screenOn && policy.wakeScreenEnabled) phone.wakeScreen() else true
+                val needWake = !status.screenOn && policy.wakeScreenEnabled
+                val woke = if (needWake) phone.wakeScreen() else true
                 try {
                     if (!woke) {
                         fail("could not wake screen")
                     } else {
-                        val approvalError = checkApproval(command, parsed, policy, liveStatus) { outcome ->
+                        val liveStatus = if (needWake) phone.deviceStatus() else status
+                        statusBefore = liveStatus
+                        val needsTapSnap = command == "phone.tap" &&
+                            approvalHandler != null &&
+                            (policy.approval.confirmDangerWords || policy.approval.confirmProtectedApps)
+                        val tapSnap = if (needsTapSnap) results.readable() else null
+                        val approvalError = checkApproval(command, parsed, policy, liveStatus, tapSnap) { outcome ->
                             approvalResult = outcome.wire
                         }
                         approvalError ?: stoppable {
                             val timeoutMs = performTimeoutMs(command)
-                            withTimeoutOrNull(timeoutMs) { perform(command, parsed, arrived) }
+                            withTimeoutOrNull(timeoutMs) { perform(command, parsed, arrived, tapSnap) }
                                 ?: fail("command timed out: $command")
                         }
                     }
                 } finally {
-                    if (!liveStatus.screenOn && policy.wakeScreenEnabled) phone.releaseWake()
+                    if (needWake) phone.releaseWake()
                 }
             }
         } finally {
@@ -130,10 +139,11 @@ class PhoneDispatcher(
         p: Params,
         policy: OwnerPolicy,
         status: PhoneStatus,
+        preReadTapSnapshot: ScreenSnapshot?,
         onOutcome: (ApprovalOutcome) -> Unit,
     ): JsonObject? {
         val handler = approvalHandler ?: return null
-        val snap = if (command == "phone.tap") results.readable() else null
+        val snap = if (command == "phone.tap") preReadTapSnapshot else null
         val req = ApprovalChecker.evaluate(
             command = command,
             params = p,
@@ -204,12 +214,10 @@ class PhoneDispatcher(
     private fun performTimeoutMs(command: String): Long =
         if (command == "phone.run") RUN_TIMEOUT_MS else COMMAND_TIMEOUT_MS
 
-    private fun notAllowed(command: String): JsonObject? {
+    private fun notAllowed(command: String, policy: OwnerPolicy, status: PhoneStatus): JsonObject? {
         if (!phone.readiness().accessibility) return fail(NOT_READY)
-        val policy = owner()
         if (policy.paused) return fail("paused by the owner")
         if (policy.readOnly && command !in READ_ONLY_ALLOWED) return fail(READ_ONLY)
-        val status = phone.deviceStatus()
         if (status.locked) return fail(LOCKED)
         if (!status.screenOn && !policy.wakeScreenEnabled) return fail(SCREEN_OFF)
         // Leaving a blocked app is allowed; its screen is still never read (ActionResults.readable).
@@ -240,10 +248,10 @@ class PhoneDispatcher(
         }
     }
 
-    private suspend fun perform(command: String, p: Params, arrived: Long): JsonObject = when (command) {
+    private suspend fun perform(command: String, p: Params, arrived: Long, preReadTapSnapshot: ScreenSnapshot? = null): JsonObject = when (command) {
         "phone.screen" -> screens.screen(p)
         "camera.capture" -> screens.capture(p)
-        "phone.tap" -> actions.tap(p)
+        "phone.tap" -> actions.tap(p, preRead = preReadTapSnapshot)
         "phone.type" -> typing.run(p)
         "phone.key" -> actions.key(p)
         "phone.swipe" -> actions.swipe(p)

@@ -145,6 +145,10 @@ internal class ScreenCommands(
         linkDiagnostics?.lastDisconnectedAtMs?.let { payload["last_disconnected_at_ms"] = JsonPrimitive(it) }
         linkDiagnostics?.lastDisconnectReason?.let { payload["last_disconnect_reason"] = JsonPrimitive(it) }
         linkDiagnostics?.lastCommandBeforeDisconnect?.let { payload["last_command_before_disconnect"] = JsonPrimitive(it) }
+        linkDiagnostics?.let {
+            payload["foreground_service_type"] = JsonPrimitive(it.foregroundServiceType)
+            payload["mic_service_active"] = JsonPrimitive(it.micServiceActive)
+        }
         status.batteryPercent?.let { payload["battery_percent"] = JsonPrimitive(it) }
         status.charging?.let { payload["charging"] = JsonPrimitive(it) }
         status.chargeType?.let { payload["charge_type"] = JsonPrimitive(it) }

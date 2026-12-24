@@ -2,7 +2,11 @@
 
 package gg.neighbor.musedive.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import gg.neighbor.musedive.a11y.AppLauncher
 import gg.neighbor.musedive.core.command.SafetyPresets
+import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
 import gg.neighbor.musedive.ui.theme.FlatDivider
 import gg.neighbor.musedive.ui.theme.FlatOutlinedButton
@@ -342,6 +347,16 @@ fun OppoCheckScreen(setup: SetupState, onBack: () -> Unit) {
     val palette = LocalPalette.current
     val autoStart by app.prefs.oppoAutoStartChecked.collectAsState()
     val recentsLocked by app.prefs.oppoRecentsLockedChecked.collectAsState()
+    val fgsType by MuseLinkService.foregroundServiceType.collectAsState()
+    var micGranted by remember {
+        mutableStateOf(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        micGranted = granted
+        if (granted && MuseLinkService.running.value) {
+            MuseLinkService.start(context, withMicrophone = true)
+        }
+    }
 
     FlatPageColumn {
         FlatTopBar(title = "常駐点検", onBack = onBack)
@@ -367,6 +382,24 @@ fun OppoCheckScreen(setup: SetupState, onBack: () -> Unit) {
             toneColor = if (setup.accessibility) palette.ok else palette.error,
             actionLabel = "設定",
             onAction = { SettingsLinks.open(context, SettingsLinks.accessibility()) },
+        )
+        FlatDivider()
+        val fgsLabel = when (fgsType) {
+            "special_use+microphone" -> "特別用途＋マイク"
+            "special_use" -> "特別用途のみ"
+            else -> "停止中"
+        }
+        FlatStatusLine(
+            label = "常駐方式（録音はしません）",
+            value = fgsLabel,
+            toneColor = if (fgsType == "special_use+microphone") palette.ok else palette.warn,
+            actionLabel = if (!micGranted) "許可" else null,
+            onAction = if (!micGranted) ({ micPermission.launch(Manifest.permission.RECORD_AUDIO) }) else null,
+        )
+        Text(
+            "接続を保つためだけの常駐指定です（元の作者版 v0.1.2 と同じ方式）。画面表示中かつ権限ありのときのみマイク併用で常駐し、裏起動や未許可時は特別用途のみへ落とします。",
+            style = MuseType.small,
+            color = palette.ink2,
         )
 
         FlatSectionHeading("手動で確認する項目（OS から取得不可）")

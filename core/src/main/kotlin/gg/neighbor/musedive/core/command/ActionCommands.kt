@@ -21,8 +21,13 @@ internal class ActionCommands(
     private val owner: () -> OwnerPolicy,
 ) {
     /** With [focus], only taps and waits for quiet: `phone.type` reads the field next. */
-    suspend fun tap(p: Params, focus: Boolean = false, preferEditable: Boolean = false): JsonObject {
-        val snap = results.readable() ?: return fail("could not read screen for label")
+    suspend fun tap(
+        p: Params,
+        focus: Boolean = false,
+        preferEditable: Boolean = false,
+        preRead: ScreenSnapshot? = null,
+    ): JsonObject {
+        val snap = preRead ?: results.readable() ?: return fail("could not read screen for label")
         var target: ScreenItem? = null
         val raw: Point = p.label()?.let { label ->
             val found = ScreenText.matches(snap.items, label, preferEditable = preferEditable)
@@ -50,7 +55,10 @@ internal class ActionCommands(
             val screenArea = snap.width * snap.height
             target = snap.items
                 .filter { item ->
-                    (item.clickable || item.editable) &&
+                    val compactClickable = item.clickable &&
+                        item.width <= COMPACT_TAP_MAX_WIDTH_DP &&
+                        item.height <= COMPACT_TAP_MAX_HEIGHT_DP
+                    (item.editable || compactClickable) &&
                         goal.x in item.left..item.right &&
                         goal.y in item.top..item.bottom &&
                         (screenArea <= 0.0 || (item.width * item.height) < screenArea * 0.85)
@@ -176,6 +184,8 @@ internal class ActionCommands(
         /** An app's first window can take several seconds on a cold start of a slow phone. */
         const val OPEN_WAIT_MS = 8_000L
         const val POLL_MS = 100L
+        const val COMPACT_TAP_MAX_WIDTH_DP = 120.0
+        const val COMPACT_TAP_MAX_HEIGHT_DP = 80.0
 
         /** Muse tends to ask for system apps by their English name, which a Japanese phone does not show. */
         fun notFound(name: String, closest: List<String>): String {

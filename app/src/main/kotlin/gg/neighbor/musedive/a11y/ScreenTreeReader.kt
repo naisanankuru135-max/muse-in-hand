@@ -40,7 +40,7 @@ class ScreenTreeReader(private val service: AccessibilityService, private val di
             val root = window.root ?: continue
             val app = root.packageName?.toString()?.also(packages::add)
             val budget = intArrayOf(MAX_NODES)
-            collect(root, Scope(bounds, covering.toList(), app), raw, budget)
+            collect(root, Scope(bounds, covering.toList(), app), raw, budget, clickableDepthLeft = 0)
             covering += bounds
         }
         val active = service.rootInActiveWindow?.packageName?.toString()
@@ -50,16 +50,36 @@ class ScreenTreeReader(private val service: AccessibilityService, private val di
     /** The window being read: its bounds, the windows above it and its app. */
     private class Scope(val window: Rect, val above: List<Rect>, val app: String?)
 
-    private fun collect(node: AccessibilityNodeInfo, scope: Scope, out: MutableList<ScreenItem>, budget: IntArray) {
+    private fun collect(
+        node: AccessibilityNodeInfo,
+        scope: Scope,
+        out: MutableList<ScreenItem>,
+        budget: IntArray,
+        clickableDepthLeft: Int,
+    ) {
         if (budget[0]-- <= 0) return
-        if (node.isVisibleToUser) item(node, scope)?.let(out::add)
+        val visible = node.isVisibleToUser
+        val nodeClickable = visible && node.isClickable
+        var nextClickableDepth = (clickableDepthLeft - 1).coerceAtLeast(0)
+        if (visible) {
+            item(node, scope, nodeClickable || clickableDepthLeft > 0)?.let(out::add)
+            // Compute non-fullscreen clickable inheritance top-down to avoid repeated node.parent Binder IPC calls.
+            if (nodeClickable && nextClickableDepth == 0) {
+                val winArea = scope.window.width().toLong() * scope.window.height().toLong()
+                val r = Rect().also(node::getBoundsInScreen)
+                val area = r.width().toLong() * r.height().toLong()
+                if (winArea <= 0L || area < (winArea * 0.85).toLong()) {
+                    nextClickableDepth = MAX_CLICKABLE_ANCESTOR_DEPTH
+                }
+            }
+        }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collect(child, scope, out, budget)
+            collect(child, scope, out, budget, nextClickableDepth)
         }
     }
 
-    private fun item(node: AccessibilityNodeInfo, scope: Scope): ScreenItem? {
+    private fun item(node: AccessibilityNodeInfo, scope: Scope, effectiveClickable: Boolean): ScreenItem? {
         val window = scope.window
         val above = scope.above
         val password = node.isPassword
@@ -101,31 +121,12 @@ class ScreenTreeReader(private val service: AccessibilityService, private val di
             selected = node.isSelected,
             hint = hint,
             password = password,
-            clickable = isEffectivelyClickable(node, scope.window),
+            clickable = effectiveClickable,
             scrollable = node.isScrollable,
             ref = node,
             app = scope.app,
             aliases = aliases,
         )
-    }
-
-    /** True when the node itself or a nearby non-fullscreen container ancestor is clickable (SPEC 4.6). */
-    private fun isEffectivelyClickable(node: AccessibilityNodeInfo, window: Rect): Boolean {
-        if (node.isClickable) return true
-        val winArea = window.width().toLong() * window.height().toLong()
-        var current = node.parent
-        var depth = 0
-        while (current != null && depth < MAX_CLICKABLE_ANCESTOR_DEPTH) {
-            if (current.isClickable) {
-                val r = Rect().also(current::getBoundsInScreen)
-                val area = r.width().toLong() * r.height().toLong()
-                // Ignore clickable full-screen roots so plain labels are not mislabeled as buttons.
-                if (winArea <= 0L || area < (winArea * 0.85).toLong()) return true
-            }
-            current = current.parent
-            depth++
-        }
-        return false
     }
 
     private fun isChecked(node: AccessibilityNodeInfo): Boolean =

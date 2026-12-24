@@ -33,6 +33,8 @@ class FieldBugfixTest {
             foregroundAppName = "Chrome",
         )
         var lastTapTarget: ScreenItem? = null
+        var statusReads = 0
+        var snapshotReads = 0
         var onSnapshot: (suspend () -> ScreenSnapshot?)? = null
 
         override fun readiness() = fake.readiness()
@@ -40,7 +42,10 @@ class FieldBugfixTest {
         override fun displaySizeDp() = fake.displaySizeDp()
         override fun activePackage() = fake.activePackage()
         override fun visiblePackages() = fake.visiblePackages()
-        override suspend fun snapshot() = onSnapshot?.invoke() ?: fake.snapshot()
+        override suspend fun snapshot(): ScreenSnapshot? {
+            snapshotReads++
+            return onSnapshot?.invoke() ?: fake.snapshot()
+        }
         override suspend fun tap(x: Double, y: Double, kind: TapKind, target: ScreenItem?): String? {
             lastTapTarget = target
             return fake.tap(x, y, kind, target)
@@ -50,7 +55,10 @@ class FieldBugfixTest {
         override suspend fun global(action: GlobalAction) = fake.global(action)
         override suspend fun launcherApps() = fake.launcherApps()
         override suspend fun launch(app: LauncherApp) = fake.launch(app)
-        override fun deviceStatus() = status
+        override fun deviceStatus(): PhoneStatus {
+            statusReads++
+            return status
+        }
     }
 
     @Test
@@ -87,21 +95,39 @@ class FieldBugfixTest {
     }
 
     @Test
-    fun coordinateTapPrioritizesInnermostClickableOrEditableItem() = runTest {
+    fun coordinateTapPrioritizesCompactClickableOrEditableAndUsesGestureForLargeContainers() = runTest {
         val clock = FakeClock()
         val phone = DiagnosticPhone(clock)
         val fullscreen = ScreenItem("root", 0.0, 0.0, 411.0, 914.0, clickable = true)
-        val outer = ScreenItem("outer", 10.0, 50.0, 400.0, 130.0, clickable = true)
+        val largeCard = ScreenItem("card", 10.0, 200.0, 390.0, 420.0, clickable = true)
+        val compactBtn = ScreenItem("OK", 20.0, 460.0, 100.0, 508.0, clickable = true)
         val innerField = ScreenItem("検索", 20.0, 60.0, 380.0, 110.0, editable = true, hint = true)
-        phone.fake.items = mutableListOf(fullscreen, outer, innerField)
+        phone.fake.items = mutableListOf(fullscreen, largeCard, compactBtn, innerField)
 
-        val dispatcher = PhoneDispatcher(phone, clock)
-        val res = dispatcher.handle("phone.tap", buildJsonObject {
+        val dispatcher = PhoneDispatcher(phone, clock, approvalHandler = { ApprovalOutcome.APPROVED })
+
+        val fieldRes = dispatcher.handle("phone.tap", buildJsonObject {
             put("x", JsonPrimitive(100))
             put("y", JsonPrimitive(80))
         })
-        assertEquals(true, res["ok"]!!.jsonPrimitive.boolean)
+        assertEquals(true, fieldRes["ok"]!!.jsonPrimitive.boolean)
         assertEquals(innerField, phone.lastTapTarget)
+        assertEquals(1, phone.statusReads)
+        assertEquals(2, phone.snapshotReads)
+
+        val cardRes = dispatcher.handle("phone.tap", buildJsonObject {
+            put("x", JsonPrimitive(150))
+            put("y", JsonPrimitive(300))
+        })
+        assertEquals(true, cardRes["ok"]!!.jsonPrimitive.boolean)
+        assertEquals(null, phone.lastTapTarget)
+
+        val btnRes = dispatcher.handle("phone.tap", buildJsonObject {
+            put("x", JsonPrimitive(60))
+            put("y", JsonPrimitive(480))
+        })
+        assertEquals(true, btnRes["ok"]!!.jsonPrimitive.boolean)
+        assertEquals(compactBtn, phone.lastTapTarget)
     }
 
     @Test
@@ -147,6 +173,7 @@ class FieldBugfixTest {
         val diag = LinkDiagnostics().apply {
             noteConnected(1000L)
             noteDisconnected(2000L, "network", "phone.screen")
+            noteServiceState("special_use+microphone", true)
         }
         val dispatcher = PhoneDispatcher(phone, clock, linkDiagnostics = diag)
 
@@ -164,6 +191,8 @@ class FieldBugfixTest {
         assertEquals(2000L, payload["last_disconnected_at_ms"]!!.jsonPrimitive.content.toLong())
         assertEquals("network", payload["last_disconnect_reason"]!!.jsonPrimitive.content)
         assertEquals("phone.screen", payload["last_command_before_disconnect"]!!.jsonPrimitive.content)
+        assertEquals("special_use+microphone", payload["foreground_service_type"]!!.jsonPrimitive.content)
+        assertEquals(true, payload["mic_service_active"]!!.jsonPrimitive.boolean)
 
         releaseScreen.complete(Unit)
         assertEquals(true, slow.await()["ok"]!!.jsonPrimitive.boolean)

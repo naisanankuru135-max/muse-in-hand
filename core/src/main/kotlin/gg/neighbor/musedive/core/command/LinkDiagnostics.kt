@@ -19,6 +19,12 @@ class LinkDiagnostics {
     @Volatile var lastCommandBeforeDisconnect: String? = null
         private set
 
+    @Volatile var foregroundServiceType: String = "stopped"
+        private set
+
+    @Volatile var micServiceActive: Boolean = false
+        private set
+
     fun noteConnected(atEpochMs: Long) {
         lastConnectedAtMs = atEpochMs
     }
@@ -27,5 +33,10 @@ class LinkDiagnostics {
         lastDisconnectedAtMs = atEpochMs
         lastDisconnectReason = reason
         lastCommandBeforeDisconnect = lastCommand
+    }
+
+    fun noteServiceState(type: String, micActive: Boolean) {
+        foregroundServiceType = type
+        micServiceActive = micActive
     }
 }

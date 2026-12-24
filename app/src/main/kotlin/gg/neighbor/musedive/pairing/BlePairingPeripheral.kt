@@ -322,7 +322,7 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
                         if (link != null) {
                             link.restartLink()
                         } else if (context.museDive.prefs.agreed.value) {
-                            MuseLinkService.start(context)
+                            MuseLinkService.start(context, withMicrophone = true)
                         }
                         state.value = State.Paired(checked.vmName)
                         waitForFlush()

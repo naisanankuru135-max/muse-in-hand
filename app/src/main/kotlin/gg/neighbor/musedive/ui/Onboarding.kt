@@ -159,7 +159,7 @@ fun Onboarding(resumes: Int, onPair: () -> Unit, onDone: () -> Unit) {
             SetupAction.BATTERY -> SettingsLinks.open(context, SettingsLinks.battery())
             SetupAction.PAIR -> onPair()
             SetupAction.START -> {
-                if (state.essentials) MuseLinkService.start(context)
+                if (state.essentials) MuseLinkService.start(context, withMicrophone = true)
                 onDone()
             }
             SetupAction.HOME -> onDone()
