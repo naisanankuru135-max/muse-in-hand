@@ -73,6 +73,13 @@
                 android:value="Keeps the owner's Muse gadget link open so Muse can operate the phone on request" />
         </service>
 
+        <activity
+            android:name=".link.LinkReviveActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".talk.TalkTileService"
             android:exported="true"

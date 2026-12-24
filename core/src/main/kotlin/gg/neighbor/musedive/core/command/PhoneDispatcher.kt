@@ -16,6 +16,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -47,6 +50,7 @@ class PhoneDispatcher(
     private val onAudit: (AuditEntry) -> Unit = {},
     private val epochNowMs: () -> Long = { System.currentTimeMillis() },
     private val appVersion: String = "",
+    private val linkDiagnostics: LinkDiagnostics? = null,
 ) {
     private val gate = CommandGate()
     private val results = ActionResults(phone, clock, owner)
@@ -58,14 +62,21 @@ class PhoneDispatcher(
 
     suspend fun handle(command: String, params: JsonObject): JsonObject {
         val profile = deviceProfile()
-        if (command == "device.health") return withDeviceIdentity(screens.health(), profile)
+        if (command == "device.health") {
+            yield()
+            return withDeviceIdentity(
+                screens.health(commandBusy = gate.isOccupied, linkDiagnostics = linkDiagnostics),
+                profile,
+            )
+        }
         if (command !in GadgetTools.names) return withDeviceIdentity(fail("unknown command: $command"), profile)
         val parsed = Params(params)
         val arrived = clock.nowMs()
         val arrivedEpoch = epochNowMs()
         val argMeta = AuditSanitizer.argMeta(command, parsed)
-        val statusBefore = phone.deviceStatus()
         val ticket = gate.reserve(CommandLimits.queueLimitMs(GadgetTools.timeoutSeconds(command), command))
+        yield()
+        val statusBefore = phone.deviceStatus()
         listener.started(command)
         if (!gate.enter(ticket)) {
             val res = withDeviceIdentity(fail("another phone action is still running (queue timeout)"), profile)
@@ -87,7 +98,11 @@ class PhoneDispatcher(
                         val approvalError = checkApproval(command, parsed, policy, liveStatus) { outcome ->
                             approvalResult = outcome.wire
                         }
-                        approvalError ?: stoppable { perform(command, parsed, arrived) }
+                        approvalError ?: stoppable {
+                            val timeoutMs = performTimeoutMs(command)
+                            withTimeoutOrNull(timeoutMs) { perform(command, parsed, arrived) }
+                                ?: fail("command timed out: $command")
+                        }
                     }
                 } finally {
                     if (!liveStatus.screenOn && policy.wakeScreenEnabled) phone.releaseWake()
@@ -152,6 +167,7 @@ class PhoneDispatcher(
         val error = (result["error"] as? JsonPrimitive)?.content
         val code = CommandTrace.code(if (ok) null else error)
         val durationMs = (clock.nowMs() - arrived).coerceAtLeast(0L)
+        val enrichedArgMeta = if (!ok) appendDiagnosticMeta(argMeta, result) else argMeta
         trace.note(CommandTrace.Entry(command, ok, code, durationMs, arrived))
         onAudit(
             AuditEntry(
@@ -160,7 +176,7 @@ class PhoneDispatcher(
                 packageName = statusBefore.foregroundPackage ?: phone.activePackage(),
                 appName = statusBefore.foregroundAppName,
                 command = command,
-                argMeta = argMeta,
+                argMeta = enrichedArgMeta,
                 ok = ok,
                 errorCode = if (ok) null else code,
                 approval = approval,
@@ -170,6 +186,23 @@ class PhoneDispatcher(
         listener.finished(command, ok)
         return result
     }
+
+    private fun appendDiagnosticMeta(argMeta: String, result: JsonObject): String {
+        val payload = result["payload"] as? JsonObject ?: return argMeta
+        val count = (payload["screen_items"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return argMeta
+        val extras = mutableListOf("items=$count")
+        val near = (payload["nearby_candidates"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.content?.takeIf(String::isNotBlank) }
+            ?.take(4)
+            .orEmpty()
+        if (near.isNotEmpty()) {
+            extras += "near=${near.joinToString("/") { it.take(20) }}"
+        }
+        return "$argMeta [${extras.joinToString(",")}]"
+    }
+
+    private fun performTimeoutMs(command: String): Long =
+        if (command == "phone.run") RUN_TIMEOUT_MS else COMMAND_TIMEOUT_MS
 
     private fun notAllowed(command: String): JsonObject? {
         if (!phone.readiness().accessibility) return fail(NOT_READY)
@@ -251,6 +284,8 @@ class PhoneDispatcher(
         const val READ_ONLY = "read-only mode is enabled by the owner"
         const val LOCKED = "device is locked: unlock the phone first"
         const val SCREEN_OFF = "screen is off (wake-screen is disabled in settings)"
+        const val COMMAND_TIMEOUT_MS = 30_000L
+        const val RUN_TIMEOUT_MS = 115_000L
         val READ_ONLY_ALLOWED = setOf("phone.screen", "camera.capture")
     }
 }

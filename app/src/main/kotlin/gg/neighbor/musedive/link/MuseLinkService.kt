@@ -17,6 +17,7 @@ import gg.neighbor.musedive.AppStatus
 import gg.neighbor.musedive.BuildConfig
 import gg.neighbor.musedive.a11y.AccessibilityPhone
 import gg.neighbor.musedive.a11y.AndroidClock
+import gg.neighbor.musedive.core.command.AuditEntry
 import gg.neighbor.musedive.core.command.OwnerPolicy
 import gg.neighbor.musedive.core.command.PhoneDispatcher
 import gg.neighbor.musedive.core.link.DefaultNetwork
@@ -25,6 +26,7 @@ import gg.neighbor.musedive.core.link.LinkState
 import gg.neighbor.musedive.cue.Notifications
 import gg.neighbor.musedive.cue.WorkNotifier
 import gg.neighbor.musedive.museDive
+import gg.neighbor.musedive.system.DeviceStatusReader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,6 +50,8 @@ class MuseLinkService : Service() {
     private val app by lazy { museDive }
     private lateinit var work: WorkNotifier
     private lateinit var dispatcher: PhoneDispatcher
+    private val statusReader by lazy { DeviceStatusReader(this, app.prefs) }
+    @Volatile private var wasConnected = false
     @Volatile private var connection: GadgetConnection? = null
     private var linkJob: Job? = null
     private var notificationJob: Job? = null
@@ -76,6 +80,7 @@ class MuseLinkService : Service() {
             approvalHandler = app.approvals,
             onAudit = { app.auditLog.append(it) },
             appVersion = BuildConfig.VERSION_NAME,
+            linkDiagnostics = app.linkDiagnostics,
         )
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         // However the owner pauses (the Home switch, the notification, withdrawing consent), what runs stops at once.
@@ -130,6 +135,7 @@ class MuseLinkService : Service() {
     }
 
     override fun onDestroy() {
+        recordDisconnect("service_destroyed")
         instance = null
         running.value = false
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
@@ -195,6 +201,7 @@ class MuseLinkService : Service() {
                 dispatcher.museGone()
             }
             // Muse forgot this gadget, or its tokens can no longer be refreshed: the owner has to pair again.
+            recordDisconnect("pair_again")
             app.pairing.clear()
             app.status.link.value = AppStatus.Link.PairAgain
             app.pairing.paired.first { it }
@@ -202,12 +209,63 @@ class MuseLinkService : Service() {
     }
 
     private fun onLinkState(state: LinkState) {
+        val now = System.currentTimeMillis()
+        when (state) {
+            LinkState.Connected -> {
+                if (!wasConnected) {
+                    wasConnected = true
+                    app.linkDiagnostics.noteConnected(now)
+                    val s = runCatching { statusReader.read(null) }.getOrNull()
+                    app.auditLog.append(
+                        AuditEntry(
+                            atEpochMs = now,
+                            deviceName = app.prefs.deviceProfile.value.displayName,
+                            packageName = null,
+                            appName = null,
+                            command = "link.connected",
+                            argMeta = "screenOn=${s?.screenOn},battery=${s?.batteryPercent}",
+                            ok = true,
+                            errorCode = null,
+                            durationMs = 0L,
+                        ),
+                    )
+                }
+            }
+            is LinkState.Retrying -> recordDisconnect(state.reason)
+            else -> if (wasConnected) recordDisconnect("reconnecting")
+        }
         app.status.link.value = when (state) {
             LinkState.Connected -> AppStatus.Link.Ready
             is LinkState.Retrying -> AppStatus.Link.Retrying(state.reason)
             else -> AppStatus.Link.Connecting
         }
         if (state != LinkState.Connected) dispatcher.museGone()
+    }
+
+    private fun recordDisconnect(reason: String) {
+        val now = System.currentTimeMillis()
+        val prevCmd = app.status.trace.entries.value.firstOrNull()?.command
+        wasConnected = false
+        app.linkDiagnostics.noteDisconnected(now, reason, prevCmd)
+        val s = runCatching { statusReader.read(null) }.getOrNull()
+        val meta = buildString {
+            append("screenOn=${s?.screenOn},battery=${s?.batteryPercent}")
+            if (prevCmd != null) append(",prev=$prevCmd")
+            s?.lastProcessExitReason?.let { append(",exit=$it") }
+        }
+        app.auditLog.append(
+            AuditEntry(
+                atEpochMs = now,
+                deviceName = app.prefs.deviceProfile.value.displayName,
+                packageName = null,
+                appName = null,
+                command = "link.disconnected",
+                argMeta = meta,
+                ok = false,
+                errorCode = reason,
+                durationMs = 0L,
+            ),
+        )
     }
 
     /**

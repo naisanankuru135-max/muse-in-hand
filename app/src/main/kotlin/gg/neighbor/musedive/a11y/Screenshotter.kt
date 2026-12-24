@@ -17,6 +17,7 @@ import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Screenshots through the accessibility service (Android 11+), with optional full-resolution dp cropping. */
 class Screenshotter(private val service: AccessibilityService) {
@@ -42,22 +43,24 @@ class Screenshotter(private val service: AccessibilityService) {
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private suspend fun take(): Shot = suspendCancellableCoroutine { cont ->
-        service.takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : AccessibilityService.TakeScreenshotCallback {
-            override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
-                val buffer = result.hardwareBuffer
-                val hardware = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
-                val software = hardware?.copy(Bitmap.Config.ARGB_8888, false)
-                hardware?.recycle()
-                buffer.close()
-                if (cont.isActive) cont.resume(if (software != null) Shot.Taken(software) else Shot.Failed(-1))
-            }
+    private suspend fun take(): Shot = withTimeoutOrNull(TAKE_TIMEOUT_MS) {
+        suspendCancellableCoroutine { cont ->
+            service.takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                    val buffer = result.hardwareBuffer
+                    val hardware = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                    val software = hardware?.copy(Bitmap.Config.ARGB_8888, false)
+                    hardware?.recycle()
+                    buffer.close()
+                    if (cont.isActive) cont.resume(if (software != null) Shot.Taken(software) else Shot.Failed(-1))
+                }
 
-            override fun onFailure(errorCode: Int) {
-                if (cont.isActive) cont.resume(Shot.Failed(errorCode))
-            }
-        })
-    }
+                override fun onFailure(errorCode: Int) {
+                    if (cont.isActive) cont.resume(Shot.Failed(errorCode))
+                }
+            })
+        }
+    } ?: Shot.Failed(TIMEOUT_CODE)
 
     private fun encode(bitmap: Bitmap, maxSide: Int, quality: Double, crop: CropRect?, density: Float): Screenshot {
         val working = if (crop != null) {
@@ -94,11 +97,14 @@ class Screenshotter(private val service: AccessibilityService) {
     private fun reason(code: Int): String = when (code) {
         AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> "rate_limited"
         SECURE_WINDOW -> "secure_window"
+        TIMEOUT_CODE -> "timeout"
         else -> "failed"
     }
 
     private companion object {
         const val RETRY_MS = 400L
+        const val TAKE_TIMEOUT_MS = 8_000L
+        const val TIMEOUT_CODE = -2
         /** `ERROR_TAKE_SCREENSHOT_SECURE_WINDOW` (Android 14); a FLAG_SECURE window refuses screenshots. */
         const val SECURE_WINDOW = 6
     }

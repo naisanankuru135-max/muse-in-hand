@@ -30,10 +30,10 @@ import okio.ByteString.Companion.toByteString
 object MuseClient {
     val okHttp: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             // Replaces the iPhone's ping task: keeps NAT and the VM's idle timer from closing a quiet link.
-            .pingInterval(20, TimeUnit.SECONDS)
+            .pingInterval(15, TimeUnit.SECONDS)
             .build()
     }
 }

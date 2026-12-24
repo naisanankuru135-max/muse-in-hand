@@ -84,7 +84,10 @@ internal class ScreenCommands(
         }
     }
 
-    fun health(): JsonObject {
+    fun health(
+        commandBusy: Boolean = false,
+        linkDiagnostics: LinkDiagnostics? = null,
+    ): JsonObject {
         val profile = deviceProfile()
         val r = phone.readiness()
         val status = phone.deviceStatus()
@@ -126,6 +129,8 @@ internal class ScreenCommands(
             "locked" to JsonPrimitive(status.locked),
             "screen_width" to JsonPrimitive(size.x.roundToInt()),
             "screen_height" to JsonPrimitive(size.y.roundToInt()),
+            "command_busy" to JsonPrimitive(commandBusy),
+            "accessibility_responsive" to JsonPrimitive(status.accessibilityResponsive),
             "oppo_checks" to buildJsonObject {
                 put("is_oppo_family", JsonPrimitive(status.oppo.isOppoFamily))
                 put("battery_unrestricted", JsonPrimitive(status.oppo.batteryUnrestricted))
@@ -134,6 +139,12 @@ internal class ScreenCommands(
             },
         )
         if (blockedReason != null) payload["blocked_reason"] = JsonPrimitive(blockedReason)
+        status.lastProcessExitReason?.let { payload["last_process_exit_reason"] = JsonPrimitive(it) }
+        status.lastProcessExitAtMs?.let { payload["last_process_exit_at_ms"] = JsonPrimitive(it) }
+        linkDiagnostics?.lastConnectedAtMs?.let { payload["last_connected_at_ms"] = JsonPrimitive(it) }
+        linkDiagnostics?.lastDisconnectedAtMs?.let { payload["last_disconnected_at_ms"] = JsonPrimitive(it) }
+        linkDiagnostics?.lastDisconnectReason?.let { payload["last_disconnect_reason"] = JsonPrimitive(it) }
+        linkDiagnostics?.lastCommandBeforeDisconnect?.let { payload["last_command_before_disconnect"] = JsonPrimitive(it) }
         status.batteryPercent?.let { payload["battery_percent"] = JsonPrimitive(it) }
         status.charging?.let { payload["charging"] = JsonPrimitive(it) }
         status.chargeType?.let { payload["charge_type"] = JsonPrimitive(it) }

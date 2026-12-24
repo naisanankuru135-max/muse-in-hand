@@ -15,8 +15,8 @@ enum class SecurityLevel(val wire: String) {
 /** Configuration for operations requiring explicit owner confirmation (SPEC 4.4). */
 data class ApprovalSettings(
     val confirmDangerWords: Boolean = true,
-    val confirmEnterType: Boolean = true,
-    val confirmProtectedApps: Boolean = true,
+    val confirmEnterType: Boolean = false,
+    val confirmProtectedApps: Boolean = false,
     val protectedPackages: Set<String> = DEFAULT_PROTECTED_PACKAGES,
     val dangerWords: Set<String> = DEFAULT_DANGER_WORDS,
     val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
@@ -25,10 +25,12 @@ data class ApprovalSettings(
         const val DEFAULT_TIMEOUT_MS = 90_000L
 
         val DEFAULT_DANGER_WORDS: Set<String> = setOf(
-            "送信", "送る", "send",
-            "購入", "注文", "決済", "支払", "支払う", "order", "buy", "pay", "purchase",
-            "削除", "消去", "アンインストール", "解除", "初期化", "退会", "delete", "remove", "uninstall",
-            "許可", "同意", "確定", "confirm",
+            "購入", "購入を確定", "注文を確定", "決済", "支払う", "支払いを確定",
+            "buy now", "purchase", "checkout", "pay now",
+            "削除", "完全に削除", "消去", "アンインストール", "初期化", "リセット", "退会", "アカウント削除",
+            "delete", "uninstall", "erase", "factory reset",
+            "ログアウト", "サインアウト", "パスワードを変更", "権限を削除", "二段階認証をオフ",
+            "sign out", "log out",
         )
 
         val DEFAULT_PROTECTED_PACKAGES: Set<String> = setOf(

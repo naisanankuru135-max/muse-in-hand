@@ -183,21 +183,21 @@ fun ApprovalSettingsScreen(onBack: () -> Unit) {
         FlatSectionHeading("判定の種類")
         FlatToggleRow(
             title = "注意が必要な言葉を含むボタン",
-            subtitle = "送信・購入・注文・決済・削除・アンインストールなど",
+            subtitle = "購入・決済の確定、データの削除、アカウントや安全設定の変更のみ（既定オン）",
             checked = settings.confirmDangerWords,
             onCheckedChange = { app.prefs.setApprovalSettings(settings.copy(confirmDangerWords = it)) },
         )
         FlatDivider()
         FlatToggleRow(
             title = "Enter 付きの文字入力・Enter キー",
-            subtitle = "そのまま送信・確定されやすい操作を確認します",
+            subtitle = "通常は指示そのものを許可として扱うため既定オフ。必要なときだけオンにしてください",
             checked = settings.confirmEnterType,
             onCheckedChange = { app.prefs.setApprovalSettings(settings.copy(confirmEnterType = it)) },
         )
         FlatDivider()
         FlatToggleRow(
             title = "保護対象アプリ内の操作",
-            subtitle = "アイコンだけのボタンなどを見逃さないよう確認します",
+            subtitle = "既定オフ。特定アプリ内の全操作を確認したいときだけオンにしてください",
             checked = settings.confirmProtectedApps,
             onCheckedChange = { app.prefs.setApprovalSettings(settings.copy(confirmProtectedApps = it)) },
         )

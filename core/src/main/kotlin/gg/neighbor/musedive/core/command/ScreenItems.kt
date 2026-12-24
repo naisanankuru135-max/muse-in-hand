@@ -27,6 +27,8 @@ data class ScreenItem(
     val ref: Any? = null,
     /** The package of the window the text is in, when known. */
     val app: String? = null,
+    /** Alternative in-memory searchable labels (e.g. hintText, contentDescription); never serialized. */
+    val aliases: List<String> = emptyList(),
 ) {
     val centerX get() = (left + right) / 2
     val centerY get() = (top + bottom) / 2
@@ -93,6 +95,7 @@ object ScreenItems {
     private fun withoutRepeats(items: List<ScreenItem>): List<ScreenItem> = items.filterIndexed { i, outer ->
         items.withIndex().none { (j, inner) ->
             j != i && inner.text == outer.text &&
+                !(outer.editable && !inner.editable) &&
                 outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom &&
                 (inner.width < outer.width || inner.height < outer.height || j < i)
         }

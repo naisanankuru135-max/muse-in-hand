@@ -41,6 +41,9 @@ data class PhoneStatus(
     val wifiSsid: String? = null,
     val uptimeMs: Long? = null,
     val oppo: OppoCheckStatus = OppoCheckStatus(),
+    val accessibilityResponsive: Boolean = true,
+    val lastProcessExitReason: String? = null,
+    val lastProcessExitAtMs: Long? = null,
 )
 
 enum class GlobalAction { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, POWER_DIALOG, LOCK_SCREEN, TAKE_SCREENSHOT }

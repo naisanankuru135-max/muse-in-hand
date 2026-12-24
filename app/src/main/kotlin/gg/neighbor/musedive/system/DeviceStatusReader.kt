@@ -3,6 +3,8 @@
 package gg.neighbor.musedive.system
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -24,7 +26,9 @@ import gg.neighbor.musedive.core.command.PhoneStatus
 
 /** Collects device telemetry for `device.health` and pre-command guards (SPEC 4.2, 6). */
 class DeviceStatusReader(private val context: Context, private val prefs: AppPrefs) {
-    fun read(foregroundPackage: String?): PhoneStatus {
+    private val lastExitInfo: Pair<String, Long>? by lazy { readLastExitReason() }
+
+    fun read(foregroundPackage: String?, accessibilityResponsive: Boolean = true): PhoneStatus {
         val batteryIntent = runCatching {
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         }.getOrNull()
@@ -76,7 +80,32 @@ class DeviceStatusReader(private val context: Context, private val prefs: AppPre
             wifiSsid = wifiSsid,
             uptimeMs = SystemClock.elapsedRealtime(),
             oppo = oppo,
+            accessibilityResponsive = accessibilityResponsive,
+            lastProcessExitReason = lastExitInfo?.first,
+            lastProcessExitAtMs = lastExitInfo?.second,
         )
+    }
+
+    private fun readLastExitReason(): Pair<String, Long>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return runCatching {
+            val am = context.getSystemService(ActivityManager::class.java) ?: return null
+            val info = am.getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull() ?: return null
+            val reason = when (info.reason) {
+                ApplicationExitInfo.REASON_ANR -> "anr"
+                ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash"
+                ApplicationExitInfo.REASON_LOW_MEMORY -> "low_memory"
+                ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "excessive_resource"
+                ApplicationExitInfo.REASON_USER_REQUESTED -> "user_requested"
+                ApplicationExitInfo.REASON_USER_STOPPED -> "user_stopped"
+                ApplicationExitInfo.REASON_SIGNALED -> "signaled"
+                ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "init_failure"
+                ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "permission_change"
+                ApplicationExitInfo.REASON_EXIT_SELF -> "exit_self"
+                else -> "other"
+            }
+            reason to info.timestamp
+        }.getOrNull()
     }
 
     private fun readWifi(): Pair<Boolean?, String?> {

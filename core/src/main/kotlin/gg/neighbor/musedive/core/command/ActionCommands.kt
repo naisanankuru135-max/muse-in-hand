@@ -21,13 +21,27 @@ internal class ActionCommands(
     private val owner: () -> OwnerPolicy,
 ) {
     /** With [focus], only taps and waits for quiet: `phone.type` reads the field next. */
-    suspend fun tap(p: Params, focus: Boolean = false): JsonObject {
+    suspend fun tap(p: Params, focus: Boolean = false, preferEditable: Boolean = false): JsonObject {
         val snap = results.readable() ?: return fail("could not read screen for label")
         var target: ScreenItem? = null
         val raw: Point = p.label()?.let { label ->
-            val found = ScreenText.matches(snap.items, label)
+            val found = ScreenText.matches(snap.items, label, preferEditable = preferEditable)
             val index = (p.int("index") ?: 0).coerceAtLeast(0)
-            val hit = found.getOrNull(index) ?: return fail("label not found on screen: $label")
+            val hit = found.getOrNull(index) ?: run {
+                val nearby = ScreenText.nearestCandidates(snap.items, label, limit = 4)
+                val suffix = buildString {
+                    append(" (screen_items=${snap.items.size}")
+                    if (nearby.isNotEmpty()) append(", nearby=[${nearby.joinToString(", ")}]")
+                    append(")")
+                }
+                val extra = linkedMapOf<String, JsonElement>(
+                    "screen_items" to JsonPrimitive(snap.items.size),
+                )
+                if (nearby.isNotEmpty()) {
+                    extra["nearby_candidates"] = kotlinx.serialization.json.JsonArray(nearby.map(::JsonPrimitive))
+                }
+                return fail("label not found on screen: $label$suffix", extra)
+            }
             target = hit
             Point(hit.centerX, hit.centerY)
         } ?: run {
@@ -37,6 +51,17 @@ internal class ActionCommands(
             Point(x, y)
         }
         val goal = SwipeGeometry.clamp(raw, snap.width, snap.height)
+        if (target == null) {
+            val screenArea = snap.width * snap.height
+            target = snap.items
+                .filter { item ->
+                    (item.clickable || item.editable) &&
+                        goal.x in item.left..item.right &&
+                        goal.y in item.top..item.bottom &&
+                        (screenArea <= 0.0 || (item.width * item.height) < screenArea * 0.85)
+                }
+                .minByOrNull { it.width * it.height }
+        }
         val longMs = p.int("long_press_ms")
         val kind = when {
             longMs != null && longMs >= 100 -> TapKind.Long(longMs.coerceAtMost(2000))

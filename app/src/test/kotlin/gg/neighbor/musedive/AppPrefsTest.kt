@@ -29,6 +29,9 @@ class AppPrefsTest {
         assertEquals(30, prefs.auditRetentionDays.value)
         assertFalse(prefs.oppoAutoStartChecked.value)
         assertFalse(prefs.oppoRecentsLockedChecked.value)
+        assertTrue(prefs.policy.value.approval.confirmDangerWords)
+        assertFalse(prefs.policy.value.approval.confirmEnterType)
+        assertFalse(prefs.policy.value.approval.confirmProtectedApps)
 
         prefs.setDeviceName("Pixel用")
         prefs.setDeviceColor(DeviceColor.TEAL)
@@ -50,5 +53,24 @@ class AppPrefsTest {
         assertEquals(14, reloaded.auditRetentionDays.value)
         assertTrue(reloaded.oppoAutoStartChecked.value)
         assertTrue(reloaded.oppoRecentsLockedChecked.value)
+    }
+
+    @Test fun migratesSchema0ApprovalDefaultsToNarrowedPolicy() {
+        val app = RuntimeEnvironment.getApplication()
+        val raw = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        raw.edit()
+            .clear()
+            .putBoolean("approval_confirm_enter", true)
+            .putBoolean("approval_confirm_protected", true)
+            .putStringSet("approval_danger_words", setOf("送信", "send", "購入"))
+            .commit()
+
+        val migrated = AppPrefs(app)
+        assertTrue(migrated.policy.value.approval.confirmDangerWords)
+        assertFalse(migrated.policy.value.approval.confirmEnterType)
+        assertFalse(migrated.policy.value.approval.confirmProtectedApps)
+        assertFalse(migrated.policy.value.approval.dangerWords.contains("送信"))
+        assertTrue(migrated.policy.value.approval.dangerWords.contains("購入"))
+        assertEquals(1, raw.getInt("prefs_schema_version", 0))
     }
 }

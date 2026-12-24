@@ -10,7 +10,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -41,6 +44,8 @@ class Phase2SafetyAndHealthTest {
         )
         var wakeCalls = 0
         var releaseCalls = 0
+        var lastTapTarget: ScreenItem? = null
+        var onSnapshot: (suspend () -> ScreenSnapshot?)? = null
         var lastCrop: CropRect? = null
         var cropShooter: ((Int, Double, CropRect?) -> Screenshot)? = null
 
@@ -49,8 +54,11 @@ class Phase2SafetyAndHealthTest {
         override fun displaySizeDp() = fake.displaySizeDp()
         override fun activePackage() = fake.activePackage()
         override fun visiblePackages() = fake.visiblePackages()
-        override suspend fun snapshot() = fake.snapshot()
-        override suspend fun tap(x: Double, y: Double, kind: TapKind, target: ScreenItem?) = fake.tap(x, y, kind, target)
+        override suspend fun snapshot() = onSnapshot?.invoke() ?: fake.snapshot()
+        override suspend fun tap(x: Double, y: Double, kind: TapKind, target: ScreenItem?): String? {
+            lastTapTarget = target
+            return fake.tap(x, y, kind, target)
+        }
         override suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long) =
             fake.swipe(fromX, fromY, toX, toY, durationMs)
         override suspend fun global(action: GlobalAction) = fake.global(action)
@@ -154,10 +162,11 @@ class Phase2SafetyAndHealthTest {
     }
 
     @Test
-    fun approvalGateCoversDangerWordsEnterAndProtectedApps() = runTest {
+    fun approvalGateDefaultsToPurchaseDeleteAndAccountOnly() = runTest {
         val clock = FakeClock()
         val phone = TelemetryPhone(clock)
         phone.fake.show("購入する" to (100.0 to 200.0))
+        phone.fake.show("送信" to (200.0 to 200.0))
         val requested = mutableListOf<ApprovalRequest>()
         var nextOutcome = ApprovalOutcome.DENIED
         val audits = mutableListOf<AuditEntry>()
@@ -172,17 +181,49 @@ class Phase2SafetyAndHealthTest {
             onAudit = { audits += it },
         )
 
-        // Danger word tap denied -> not executed
+        // Default: normal "送信" tap does NOT prompt
+        val sendTap = dispatcher.handle("phone.tap", buildJsonObject { put("label", JsonPrimitive("送信")) })
+        assertEquals(true, sendTap["ok"]!!.jsonPrimitive.boolean)
+        assertTrue(requested.isEmpty())
+
+        // Default: Enter type and Enter key do NOT prompt
+        dispatcher.handle("phone.type", buildJsonObject {
+            put("text", JsonPrimitive("hello"))
+            put("enter", JsonPrimitive(true))
+        })
+        dispatcher.handle("phone.key", buildJsonObject { put("key", JsonPrimitive("enter")) })
+        assertTrue(requested.isEmpty())
+
+        // Default: protected app swipe in Settings does NOT prompt
+        phone.status = phone.status.copy(foregroundPackage = "com.android.settings", foregroundAppName = "設定")
+        val settingsSwipe = dispatcher.handle("phone.swipe", buildJsonObject { put("direction", JsonPrimitive("down")) })
+        assertEquals(true, settingsSwipe["ok"]!!.jsonPrimitive.boolean)
+        assertTrue(requested.isEmpty())
+
+        // Default: danger word "購入する" DOES prompt and denial blocks execution
         val deniedTap = dispatcher.handle("phone.tap", buildJsonObject { put("label", JsonPrimitive("購入する")) })
         assertEquals(false, deniedTap["ok"]!!.jsonPrimitive.boolean)
         assertEquals(ApprovalReason.DANGER_WORD, requested.last().reason)
-        assertTrue(phone.fake.taps.isEmpty())
         assertEquals("denied", audits.last().approval)
         assertFalse(audits.last().argMeta.contains("購入"))
 
-        // Enter type timed out -> auto-denied
+        // Opt-in: confirmEnterType and confirmProtectedApps work when explicitly enabled
+        val optInPolicy = OwnerPolicy(
+            approval = ApprovalSettings(confirmDangerWords = true, confirmEnterType = true, confirmProtectedApps = true),
+        )
+        val optInDispatcher = PhoneDispatcher(
+            phone = phone,
+            clock = clock,
+            owner = { optInPolicy },
+            approvalHandler = { req ->
+                requested += req
+                nextOutcome
+            },
+            onAudit = { audits += it },
+        )
+
         nextOutcome = ApprovalOutcome.TIMED_OUT
-        val timedOut = dispatcher.handle("phone.type", buildJsonObject {
+        val timedOut = optInDispatcher.handle("phone.type", buildJsonObject {
             put("text", JsonPrimitive("secret-message"))
             put("enter", JsonPrimitive(true))
         })
@@ -191,13 +232,127 @@ class Phase2SafetyAndHealthTest {
         assertEquals("timed_out", audits.last().approval)
         assertFalse(audits.last().argMeta.contains("secret-message"))
 
-        // Protected app approved -> runs
-        phone.status = phone.status.copy(foregroundPackage = "com.android.settings", foregroundAppName = "設定")
         nextOutcome = ApprovalOutcome.APPROVED
-        val approved = dispatcher.handle("phone.swipe", buildJsonObject { put("direction", JsonPrimitive("down")) })
+        val approved = optInDispatcher.handle("phone.swipe", buildJsonObject { put("direction", JsonPrimitive("down")) })
         assertEquals(true, approved["ok"]!!.jsonPrimitive.boolean)
         assertEquals(ApprovalReason.PROTECTED_APP, requested.last().reason)
         assertEquals("approved", audits.last().approval)
+    }
+
+    @Test
+    fun aliasHintSearchPrefersEditableAndExcludesPasswordsFromNearby() {
+        val label = ScreenItem("検索", 10.0, 10.0, 100.0, 50.0, editable = false)
+        val field = ScreenItem(
+            text = "Web を検索",
+            left = 10.0,
+            top = 60.0,
+            right = 300.0,
+            bottom = 110.0,
+            editable = true,
+            hint = true,
+            aliases = listOf("検索または URL を入力"),
+        )
+        val pw = ScreenItem(
+            text = "[password field]",
+            left = 10.0,
+            top = 120.0,
+            right = 300.0,
+            bottom = 170.0,
+            editable = true,
+            password = true,
+            aliases = listOf("秘密パスワード"),
+        )
+        val found = ScreenText.matches(listOf(label, field, pw), "URL を入力", preferEditable = true)
+        assertEquals(listOf(field), found)
+
+        val pref = ScreenText.matches(listOf(label, field), "検索", preferEditable = true)
+        assertEquals(field, pref.first())
+
+        val nearby = ScreenText.nearestCandidates(listOf(label, field, pw), "秘密")
+        assertTrue(nearby.none { it.contains("password") || it.contains("秘密") })
+    }
+
+    @Test
+    fun coordinateTapPrioritizesInnermostClickableOrEditableItem() = runTest {
+        val clock = FakeClock()
+        val phone = TelemetryPhone(clock)
+        val fullscreen = ScreenItem("root", 0.0, 0.0, 411.0, 914.0, clickable = true)
+        val outer = ScreenItem("outer", 10.0, 50.0, 400.0, 130.0, clickable = true)
+        val innerField = ScreenItem("検索", 20.0, 60.0, 380.0, 110.0, editable = true, hint = true)
+        phone.fake.items = mutableListOf(fullscreen, outer, innerField)
+
+        val dispatcher = PhoneDispatcher(phone, clock)
+        val res = dispatcher.handle("phone.tap", buildJsonObject {
+            put("x", JsonPrimitive(100))
+            put("y", JsonPrimitive(80))
+        })
+        assertEquals(true, res["ok"]!!.jsonPrimitive.boolean)
+        assertEquals(innerField, phone.lastTapTarget)
+    }
+
+    @Test
+    fun labelNotFoundRecordsSafeDiagnosticsWithoutTypedText() = runTest {
+        val clock = FakeClock()
+        val phone = TelemetryPhone(clock)
+        phone.fake.items = mutableListOf(
+            ScreenItem("検索または URL を入力", 20.0, 60.0, 380.0, 110.0, editable = true, hint = true),
+            ScreenItem("ホーム", 20.0, 200.0, 100.0, 240.0, clickable = true),
+        )
+        val audits = mutableListOf<AuditEntry>()
+        val dispatcher = PhoneDispatcher(phone, clock, onAudit = { audits += it })
+
+        val res = dispatcher.handle("phone.type", buildJsonObject {
+            put("label", JsonPrimitive("URL を検索"))
+            put("text", JsonPrimitive("secret-query"))
+        })
+        assertEquals(false, res["ok"]!!.jsonPrimitive.boolean)
+        val payload = res.getValue("payload").jsonObject
+        assertEquals(2, payload["screen_items"]!!.jsonPrimitive.int)
+        assertTrue(payload["nearby_candidates"]!!.jsonArray.isNotEmpty())
+        val audit = audits.last()
+        assertTrue(audit.argMeta.contains("items=2"))
+        assertFalse(audit.argMeta.contains("secret-query"))
+    }
+
+    @Test
+    fun healthReturnsImmediatelyWhileAnotherCommandIsBusy() = runTest {
+        val clock = FakeClock()
+        val phone = TelemetryPhone(clock)
+        phone.status = phone.status.copy(
+            accessibilityResponsive = true,
+            lastProcessExitReason = "low_memory",
+            lastProcessExitAtMs = 999L,
+        )
+        val gateHeld = CompletableDeferred<Unit>()
+        val releaseScreen = CompletableDeferred<Unit>()
+        phone.onSnapshot = {
+            gateHeld.complete(Unit)
+            releaseScreen.await()
+            ScreenSnapshot(411.0, 914.0, emptyList(), "com.android.chrome")
+        }
+        val diag = LinkDiagnostics().apply {
+            noteConnected(1000L)
+            noteDisconnected(2000L, "network", "phone.screen")
+        }
+        val dispatcher = PhoneDispatcher(phone, clock, linkDiagnostics = diag)
+
+        val slow = async { dispatcher.handle("phone.screen", buildJsonObject { put("include_image", JsonPrimitive(false)) }) }
+        gateHeld.await()
+        yield()
+
+        val healthRes = dispatcher.handle("device.health", JsonObject(emptyMap()))
+        val payload = healthRes.getValue("payload").jsonObject
+        assertEquals(true, payload["command_busy"]!!.jsonPrimitive.boolean)
+        assertEquals(true, payload["accessibility_responsive"]!!.jsonPrimitive.boolean)
+        assertEquals("low_memory", payload["last_process_exit_reason"]!!.jsonPrimitive.content)
+        assertEquals(999L, payload["last_process_exit_at_ms"]!!.jsonPrimitive.content.toLong())
+        assertEquals(1000L, payload["last_connected_at_ms"]!!.jsonPrimitive.content.toLong())
+        assertEquals(2000L, payload["last_disconnected_at_ms"]!!.jsonPrimitive.content.toLong())
+        assertEquals("network", payload["last_disconnect_reason"]!!.jsonPrimitive.content)
+        assertEquals("phone.screen", payload["last_command_before_disconnect"]!!.jsonPrimitive.content)
+
+        releaseScreen.complete(Unit)
+        assertEquals(true, slow.await()["ok"]!!.jsonPrimitive.boolean)
     }
 
     @Test

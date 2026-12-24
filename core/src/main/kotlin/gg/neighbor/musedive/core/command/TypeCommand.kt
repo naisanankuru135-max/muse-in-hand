@@ -33,7 +33,7 @@ internal class TypeCommand(
         val y = p.number("y")
         if (label != null || x != null || y != null) {
             if (label == null && (x == null || y == null)) return fail("phone.type needs both x and y, or a label, to tap first")
-            val tapped = actions.tap(p, focus = true)
+            val tapped = actions.tap(p, focus = true, preferEditable = true)
             if (!ActionCommands.isOk(tapped)) return withStage(tapped, "focus")
             tapped["payload"]?.jsonObject?.let { payload ->
                 payload["tapped_x"]?.let { fields["tapped_x"] = it }

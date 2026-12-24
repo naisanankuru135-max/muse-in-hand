@@ -64,6 +64,7 @@ class CommandGate {
     }
 
     val waiting: Int get() = synchronized(lock) { pending.size }
+    val isOccupied: Boolean get() = synchronized(lock) { occupied }
 
     private fun wakeNext() {
         if (!occupied) pending.firstOrNull()?.wake?.complete(Unit)

@@ -29,9 +29,13 @@ import gg.neighbor.musedive.core.command.TextField
 import gg.neighbor.musedive.museDive
 import gg.neighbor.musedive.system.DeviceStatusReader
 import gg.neighbor.musedive.system.ScreenWaker
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 object AndroidClock : Clock {
     override fun nowMs() = SystemClock.uptimeMillis()
@@ -65,14 +69,20 @@ class AccessibilityPhone(context: Context) : PhoneActions {
 
     override fun visiblePackages(): Set<String> {
         val s = service ?: return emptySet()
-        val windows = runCatching { s.windows }.getOrDefault(emptyList())
-            .filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-            .mapNotNull { it.root?.packageName?.toString() }
-        return windows.toSet() + setOfNotNull(activePackage())
+        return runCatching {
+            CompletableFuture.supplyAsync({
+                val windows = runCatching { s.windows }.getOrDefault(emptyList())
+                    .filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                    .mapNotNull { it.root?.packageName?.toString() }
+                windows.toSet() + setOfNotNull(s.rootInActiveWindow?.packageName?.toString())
+            }, a11yReadExecutor).get(A11Y_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        }.getOrDefault(emptySet())
     }
 
-    override suspend fun snapshot(): ScreenSnapshot? = withContext(Dispatchers.Default) {
-        service?.let { runCatching { ScreenTreeReader(it, display).read() }.getOrNull() }
+    override suspend fun snapshot(): ScreenSnapshot? = withTimeoutOrNull(SNAPSHOT_TIMEOUT_MS) {
+        withContext(Dispatchers.Default) {
+            service?.let { runCatching { ScreenTreeReader(it, display).read() }.getOrNull() }
+        }
     }
 
     override suspend fun tap(x: Double, y: Double, kind: TapKind, target: ScreenItem?): String? {
@@ -107,7 +117,18 @@ class AccessibilityPhone(context: Context) : PhoneActions {
         return shooter.jpeg(maxSide, quality, crop, display.density())
     }
 
-    override fun deviceStatus(): PhoneStatus = statusReader.read(activePackage())
+    override fun deviceStatus(): PhoneStatus {
+        val s = service ?: return statusReader.read(null, accessibilityResponsive = false)
+        val result = runCatching {
+            CompletableFuture.supplyAsync({
+                runCatching { s.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+            }, a11yReadExecutor).get(A11Y_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        }
+        return statusReader.read(
+            foregroundPackage = result.getOrNull(),
+            accessibilityResponsive = result.isSuccess,
+        )
+    }
 
     override suspend fun wakeScreen(): Boolean = waker.wake()
 
@@ -164,5 +185,13 @@ class AccessibilityPhone(context: Context) : PhoneActions {
         }
         val oneRow = node.collectionInfo?.let { it.rowCount == 1 && it.columnCount > 1 } == true
         return oneRow || (listOf(AccessibilityAction.ACTION_SCROLL_LEFT.id, AccessibilityAction.ACTION_SCROLL_RIGHT.id) + paging).any { it in ids }
+    }
+
+    private companion object {
+        const val A11Y_READ_TIMEOUT_MS = 1_500L
+        const val SNAPSHOT_TIMEOUT_MS = 5_000L
+        val a11yReadExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "a11y-read").apply { isDaemon = true }
+        }
     }
 }

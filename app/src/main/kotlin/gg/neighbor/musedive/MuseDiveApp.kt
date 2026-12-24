@@ -7,6 +7,7 @@ package gg.neighbor.musedive
 import android.app.Application
 import android.content.Context
 import gg.neighbor.musedive.core.command.CommandTrace
+import gg.neighbor.musedive.core.command.LinkDiagnostics
 import gg.neighbor.musedive.cue.Notifications
 import gg.neighbor.musedive.link.PairingStore
 import gg.neighbor.musedive.safety.ApprovalController
@@ -19,6 +20,7 @@ class MuseDiveApp : Application() {
     val pairing by lazy { PairingStore(this) }
     val auditLog by lazy { AuditLogStore(this, prefs) }
     val approvals by lazy { ApprovalController(this) }
+    val linkDiagnostics = LinkDiagnostics()
     val status = AppStatus()
 
     override fun onCreate() {

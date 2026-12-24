@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import gg.neighbor.musedive.core.command.TapKind
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Touches through `dispatchGesture`, or a node's own click action when the label's node takes one. */
 class GestureDriver(
@@ -66,38 +67,46 @@ class GestureDriver(
         return GestureDescription.StrokeDescription(path, start, duration.coerceAtLeast(1))
     }
 
-    /** The node itself or the nearest ancestor that takes [action] and still covers the point. */
+    /** The node itself or the nearest non-fullscreen ancestor that takes [action] and still covers the point. */
     private fun clickableAncestor(node: AccessibilityNodeInfo, x: Int, y: Int, action: Int): AccessibilityNodeInfo? {
+        val screen = display.sizePx()
+        val screenArea = screen.x.toLong() * screen.y.toLong()
         var current: AccessibilityNodeInfo? = node
         var depth = 0
         while (current != null && depth++ < MAX_DEPTH) {
             val takes = current.actionList.any { it.id == action }
             if (takes) {
                 val box = Rect().also(current::getBoundsInScreen)
-                return if (box.contains(x, y)) current else null
+                val area = box.width().toLong() * box.height().toLong()
+                val isFullScreen = screenArea > 0L && area >= (screenArea * 0.85).toLong()
+                return if (!isFullScreen && box.contains(x, y)) current else null
             }
             current = current.parent
         }
         return null
     }
 
-    private suspend fun dispatch(gesture: GestureDescription, accepted: () -> Unit): Boolean = suspendCancellableCoroutine { cont ->
-        val callback = object : AccessibilityService.GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) {
-                if (cont.isActive) cont.resume(true)
-            }
+    private suspend fun dispatch(gesture: GestureDescription, accepted: () -> Unit): Boolean =
+        withTimeoutOrNull(GESTURE_TIMEOUT_MS) {
+            suspendCancellableCoroutine { cont ->
+                val callback = object : AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        if (cont.isActive) cont.resume(true)
+                    }
 
-            override fun onCancelled(gestureDescription: GestureDescription?) {
-                if (cont.isActive) cont.resume(false)
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        if (cont.isActive) cont.resume(false)
+                    }
+                }
+                if (service.dispatchGesture(gesture, callback, null)) accepted() else if (cont.isActive) cont.resume(false)
             }
-        }
-        if (service.dispatchGesture(gesture, callback, null)) accepted() else if (cont.isActive) cont.resume(false)
-    }
+        } ?: false
 
     private companion object {
         /** A short press reads as a tap everywhere; under ~30 ms some views miss it. */
         const val TAP_MS = 50L
         const val DOUBLE_GAP_MS = 100L
         const val MAX_DEPTH = 12
+        const val GESTURE_TIMEOUT_MS = 5_000L
     }
 }

@@ -8,11 +8,17 @@ import gg.neighbor.musedive.core.command.AuditEntry
 import gg.neighbor.musedive.core.command.AuditExporter
 import gg.neighbor.musedive.core.command.AuditRetention
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** Stores privacy-safe audit logs on device as JSON Lines with configurable retention (SPEC 4.5). */
+@OptIn(ExperimentalCoroutinesApi::class)
 class AuditLogStore(
     context: Context,
     private val prefs: AppPrefs,
@@ -20,6 +26,7 @@ class AuditLogStore(
 ) {
     private val file = File(context.filesDir, FILE_NAME)
     private val lock = Any()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val _entries = MutableStateFlow<List<AuditEntry>>(emptyList())
     val entries: StateFlow<List<AuditEntry>> = _entries.asStateFlow()
 
@@ -27,11 +34,14 @@ class AuditLogStore(
         reloadAndPrune()
     }
 
-    fun append(entry: AuditEntry) = synchronized(lock) {
-        val retention = prefs.auditRetentionDays.value
-        val pruned = AuditRetention.prune(listOf(entry) + _entries.value, nowEpochMs(), retention)
-        _entries.value = pruned
-        persist(pruned)
+    fun append(entry: AuditEntry) {
+        val pruned = synchronized(lock) {
+            val retention = prefs.auditRetentionDays.value
+            val next = AuditRetention.prune(listOf(entry) + _entries.value, nowEpochMs(), retention)
+            _entries.value = next
+            next
+        }
+        ioScope.launch { persist(pruned) }
     }
 
     fun reloadAndPrune() = synchronized(lock) {
@@ -57,7 +67,7 @@ class AuditLogStore(
 
     fun exportCsv(): String = AuditExporter.toCsv(_entries.value)
 
-    private fun persist(list: List<AuditEntry>) {
+    private fun persist(list: List<AuditEntry>) = synchronized(lock) {
         runCatching {
             file.parentFile?.mkdirs()
             val content = AuditExporter.toJsonLines(list)

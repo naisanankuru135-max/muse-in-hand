@@ -8,6 +8,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import gg.neighbor.musedive.link.LinkReviveActivity
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
 import gg.neighbor.musedive.ui.MainActivity
@@ -21,6 +22,7 @@ class PilotAccessibilityService : AccessibilityService() {
     private var companionFace: MuseCompanion? = null
     @Volatile var lastEventMs: Long = 0
         private set
+    @Volatile private var lastReviveAttemptMs: Long = 0
 
     private val buttonCallback = object : AccessibilityButtonController.AccessibilityButtonCallback() {
         override fun onClicked(controller: AccessibilityButtonController) {
@@ -39,14 +41,12 @@ class PilotAccessibilityService : AccessibilityService() {
         lastEventMs = SystemClock.uptimeMillis()
         accessibilityButtonController.registerAccessibilityButtonCallback(buttonCallback)
         // Accessibility services are started by the system after a reboot and may start the link from the background.
-        val prefs = museDive.prefs
-        if (prefs.agreed.value && prefs.shouldRun && !MuseLinkService.running.value) {
-            MuseLinkService.start(this)
-        }
+        ensureLinkRunning(force = true)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         lastEventMs = SystemClock.uptimeMillis()
+        ensureLinkRunning(force = false)
         val forceStop = museDive.prefs.policy.value.forceStopPackages
         if (current !== this || event == null || !PaymentStop.matches(event.eventType, event.packageName, forceStop)) return
         // Preserve shouldRun so the owner can restart the link by re-enabling accessibility.
@@ -54,6 +54,19 @@ class PilotAccessibilityService : AccessibilityService() {
         clear()
         stopService(Intent(this, MuseLinkService::class.java))
         runCatching { PaymentStop.remind(this) }
+    }
+
+    private fun ensureLinkRunning(force: Boolean) {
+        val prefs = museDive.prefs
+        if (!prefs.agreed.value || !prefs.shouldRun || MuseLinkService.running.value) return
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - lastReviveAttemptMs < REVIVE_THROTTLE_MS) return
+        lastReviveAttemptMs = now
+        if (!MuseLinkService.start(this)) {
+            runCatching {
+                startActivity(Intent(this, LinkReviveActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
     }
 
     override fun onInterrupt() = cursor.clear()
@@ -77,6 +90,7 @@ class PilotAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val REVIVE_THROTTLE_MS = 15_000L
         /** The connected service, or null while the owner has it turned off. */
         @Volatile var current: PilotAccessibilityService? = null
             private set

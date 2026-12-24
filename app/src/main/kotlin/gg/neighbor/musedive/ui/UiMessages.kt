@@ -20,6 +20,8 @@ object UiMessages {
         "phone.run" -> "手順実行"
         "device.health" -> "状態確認"
         "device.guide" -> "ガイド取得"
+        "link.connected" -> "Muse へ接続"
+        "link.disconnected" -> "Muse から切断"
         else -> command
     }
 

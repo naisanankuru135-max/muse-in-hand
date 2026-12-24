@@ -69,6 +69,22 @@ class AppPrefs(context: Context) {
         resident.value = value
     }
 
+    init {
+        migrateIfNeeded()
+    }
+
+    private fun migrateIfNeeded() {
+        val currentVersion = prefs.getInt(PREFS_SCHEMA_VERSION_KEY, 0)
+        if (currentVersion < PREFS_SCHEMA_VERSION) {
+            prefs.edit()
+                .putBoolean(APPROVAL_CONFIRM_ENTER, false)
+                .putBoolean(APPROVAL_CONFIRM_PROTECTED, false)
+                .putStringSet(APPROVAL_DANGER_WORDS, ApprovalSettings.DEFAULT_DANGER_WORDS)
+                .putInt(PREFS_SCHEMA_VERSION_KEY, PREFS_SCHEMA_VERSION)
+                .apply()
+        }
+    }
+
     private val _policy = MutableStateFlow(readPolicy())
     val policy: StateFlow<OwnerPolicy> = _policy.asStateFlow()
 
@@ -80,8 +96,8 @@ class AppPrefs(context: Context) {
             ?: ApprovalSettings.DEFAULT_DANGER_WORDS
         val approval = ApprovalSettings(
             confirmDangerWords = prefs.getBoolean(APPROVAL_CONFIRM_DANGER, true),
-            confirmEnterType = prefs.getBoolean(APPROVAL_CONFIRM_ENTER, true),
-            confirmProtectedApps = prefs.getBoolean(APPROVAL_CONFIRM_PROTECTED, true),
+            confirmEnterType = prefs.getBoolean(APPROVAL_CONFIRM_ENTER, false),
+            confirmProtectedApps = prefs.getBoolean(APPROVAL_CONFIRM_PROTECTED, false),
             protectedPackages = protectedApps,
             dangerWords = dangerWords,
             timeoutMs = prefs.getLong(APPROVAL_TIMEOUT_MS, ApprovalSettings.DEFAULT_TIMEOUT_MS),
@@ -215,5 +231,7 @@ class AppPrefs(context: Context) {
         private const val OPPO_RECENTS_LOCKED = "oppo_recents_locked_checked"
         private const val AGREED = "disclosure_agreed"
         private const val SHOULD_RUN = "should_run"
+        private const val PREFS_SCHEMA_VERSION_KEY = "prefs_schema_version"
+        private const val PREFS_SCHEMA_VERSION = 1
     }
 }

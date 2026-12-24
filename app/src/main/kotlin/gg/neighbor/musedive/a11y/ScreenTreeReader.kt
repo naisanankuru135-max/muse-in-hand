@@ -65,14 +65,26 @@ class ScreenTreeReader(private val service: AccessibilityService, private val di
         val password = node.isPassword
         val showingHint = node.isShowingHintText
         val own = if (password) "" else node.text?.toString()?.takeIf { !showingHint }.orEmpty()
-        val hintText = node.hintText?.toString().orEmpty()
+        val hintText = if (password) "" else node.hintText?.toString().orEmpty()
+        val contentDesc = if (password) "" else node.contentDescription?.toString().orEmpty()
+        val rawFallbackText = if (password) "" else node.text?.toString().orEmpty()
         val (text, hint) = when {
             password -> ScreenItems.PASSWORD_TEXT to false
             own.isNotBlank() -> own to false
-            node.isEditable && (showingHint || hintText.isNotBlank()) -> (hintText.ifBlank { node.text?.toString().orEmpty() }) to true
-            else -> node.contentDescription?.toString().orEmpty() to false
+            showingHint || hintText.isNotBlank() -> (hintText.ifBlank { rawFallbackText }) to true
+            contentDesc.isNotBlank() -> contentDesc to false
+            node.isEditable -> "[text field]" to true
+            else -> "" to false
         }
         if (text.isBlank()) return null
+        val aliases = if (password) {
+            emptyList()
+        } else {
+            listOf(own, hintText, contentDesc)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it != text.trim() }
+                .distinct()
+        }
         val box = Rect().also(node::getBoundsInScreen)
         if (!box.intersect(window)) return null
         if (above.any { it.contains(box.centerX(), box.centerY()) }) return null
@@ -93,6 +105,7 @@ class ScreenTreeReader(private val service: AccessibilityService, private val di
             scrollable = node.isScrollable,
             ref = node,
             app = scope.app,
+            aliases = aliases,
         )
     }
 
