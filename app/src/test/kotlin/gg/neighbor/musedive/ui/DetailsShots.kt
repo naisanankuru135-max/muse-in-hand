@@ -20,13 +20,14 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = Shots.PHONE + "-ja")
+@Config(qualifiers = Shots.PHONE)
 class DetailsShots {
     @get:Rule val compose = createComposeRule()
 
     private val setup = SetupState(true, true, false, true, true)
 
-    @Test fun settingsShowsGroupedSections() {
+    @Test @Config(qualifiers = "+ja")
+    fun settingsShowsGroupedSections() {
         compose.shoot("settings") { DetailsScreen(setup, {}, {}, {}) }
         compose.onNodeWithText("設定").assertIsDisplayed()
         compose.onNodeWithText("端末").assertIsDisplayed()
@@ -35,31 +36,32 @@ class DetailsShots {
         compose.onNodeWithText("読ませないアプリ").assertIsDisplayed()
     }
 
-    @Test @Config(qualifiers = Shots.PHONE + "-ja-night")
+    @Test @Config(qualifiers = "+ja-night")
     fun blockedAppsScreen() {
         compose.shoot("sub_blocked") { BlockedAppsScreen {} }
         compose.onNodeWithText("読ませないアプリ").assertIsDisplayed()
     }
 
-    @Test @Config(qualifiers = Shots.PHONE + "-ja-night")
+    @Test @Config(qualifiers = "+ja-night")
     fun approvalSettingsScreen() {
         compose.shoot("sub_approval") { ApprovalSettingsScreen {} }
         compose.onNodeWithText("確認必須の操作").assertIsDisplayed()
     }
 
-    @Test @Config(qualifiers = Shots.PHONE + "-ja-night")
+    @Test @Config(qualifiers = "+ja-night")
     fun auditLogScreen() {
         compose.shoot("sub_audit") { AuditLogScreen {} }
         compose.onNodeWithText("操作記録").assertIsDisplayed()
     }
 
-    @Test @Config(qualifiers = Shots.PHONE + "-ja-night")
+    @Test @Config(qualifiers = "+ja-night")
     fun oppoCheckScreen() {
         compose.shoot("sub_oppo") { OppoCheckScreen(setup) {} }
         compose.onNodeWithText("常駐点検").assertIsDisplayed()
     }
 
-    @Test fun japaneseDefaultLocale() {
+    @Test @Config(qualifiers = "+ja")
+    fun japaneseDefaultLocale() {
         val app = RuntimeEnvironment.getApplication()
         val manager = app.getSystemService(LocaleManager::class.java)
         Language.wrap(app)

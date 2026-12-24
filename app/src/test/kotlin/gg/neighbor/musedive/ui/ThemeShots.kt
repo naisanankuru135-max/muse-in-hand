@@ -32,13 +32,14 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = Shots.PHONE + "-ja")
+@Config(qualifiers = Shots.PHONE)
 class ThemeShots {
     @get:Rule val compose = createComposeRule()
 
+    @Config(qualifiers = "+ja")
     @Test fun partsLight() = compose.shoot("theme_parts_light") { Parts() }
 
-    @Config(qualifiers = Shots.PHONE + "-ja-night")
+    @Config(qualifiers = "+ja-night")
     @Test fun partsDark() = compose.shoot("theme_parts_dark") { Parts() }
 
     @Composable

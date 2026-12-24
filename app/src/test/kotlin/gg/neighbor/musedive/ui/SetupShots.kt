@@ -18,7 +18,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = Shots.PHONE + "-ja", sdk = [35])
+@Config(qualifiers = "ja-" + Shots.PHONE, sdk = [35])
 class SetupShots {
     @get:Rule val compose = createComposeRule()
     private val initial = SetupState(false, false, false, false, false)
