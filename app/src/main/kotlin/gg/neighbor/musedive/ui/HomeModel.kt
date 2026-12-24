@@ -1,10 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package gg.neighbor.musedive.ui.home
 
 import gg.neighbor.musedive.AppStatus.Link
-import gg.neighbor.musedive.R
-import gg.neighbor.musedive.avatar.MuseLook
-import gg.neighbor.musedive.avatar.MuseMode
-import gg.neighbor.musedive.cue.Notifications
+
+enum class HomeTone { OK, WARN, ERROR }
+
+enum class HomeStatus(val headline: String, val tone: HomeTone) {
+    READY("使えます", HomeTone.OK),
+    PAUSED("一時停止中", HomeTone.WARN),
+    READ_ONLY("読み取り専用", HomeTone.WARN),
+    WORKING("Muse が操作中", HomeTone.WARN),
+    ACCESSIBILITY_OFF("ユーザー補助がオフ", HomeTone.ERROR),
+    DISCONNECTED("接続できていません", HomeTone.ERROR),
+    CONNECTING("接続しています…", HomeTone.WARN),
+    SETUP_REQUIRED("初期設定が必要です", HomeTone.WARN),
+    PAIR_AGAIN("再ペアリングが必要です", HomeTone.ERROR),
+}
 
 data class HomeInputs(
     val essentials: Boolean,
@@ -13,45 +25,61 @@ data class HomeInputs(
     val paused: Boolean,
     val running: Boolean,
     val working: Boolean,
+    val readOnly: Boolean = false,
+    val blockedCount: Int = 0,
+    val accessibility: Boolean = true,
 )
 
-enum class Primary(val label: Int) {
-    PAUSE(R.string.action_pause),
-    START(R.string.home_start),
-    STOP(R.string.action_stop),
-    RESUME(R.string.action_resume),
-    SETUP(R.string.home_setup),
-    PAIR(R.string.pair_title),
+enum class Primary(val label: String) {
+    PAUSE("一時停止"),
+    RESUME("再開する"),
+    STOP("今すぐ止める"),
+    START("接続を始める"),
+    SETUP("設定を進める"),
+    PAIR("Bluetooth でペアリング"),
 }
 
 data class HomeModel(
-    val look: MuseLook,
-    val phase: Int,
+    val status: HomeStatus,
     val primary: Primary,
     val stepsLeft: Int? = null,
-    val raw: String? = null,
-    val problem: Boolean = false,
+    val rawProblem: String? = null,
 ) {
+    val headline: String get() = status.headline
+    val tone: HomeTone get() = status.tone
+
     companion object {
         fun of(input: HomeInputs): HomeModel = with(input) {
-            val off = MuseLook(MuseMode.OFF)
-            if (paused && essentials) return HomeModel(off, R.string.home_phase_paused, Primary.RESUME)
+            if (!essentials && !accessibility && !paused) {
+                return HomeModel(HomeStatus.SETUP_REQUIRED, Primary.SETUP)
+            }
+            if (!essentials) {
+                return HomeModel(HomeStatus.SETUP_REQUIRED, Primary.SETUP)
+            }
+            if (!accessibility) {
+                return HomeModel(HomeStatus.ACCESSIBILITY_OFF, Primary.SETUP)
+            }
+            if (paused) {
+                return HomeModel(HomeStatus.PAUSED, Primary.RESUME)
+            }
             if (running && working) {
-                return HomeModel(MuseLook(MuseMode.THINKING, working = true), R.string.home_phase_working, Primary.STOP)
+                return HomeModel(HomeStatus.WORKING, Primary.STOP)
             }
-            if (!essentials) return HomeModel(off, R.string.home_phase_setup, Primary.SETUP)
             if (link == Link.PairAgain || link == Link.NotPaired) {
-                return HomeModel(MuseLook(MuseMode.ERROR), R.string.link_pair_again, Primary.PAIR, problem = true)
+                return HomeModel(HomeStatus.PAIR_AGAIN, Primary.PAIR)
             }
-            if (!running) return HomeModel(off, R.string.home_phase_off, Primary.START)
-            val ready = link == Link.Ready
-            HomeModel(
-                MuseLook(if (ready) MuseMode.IDLE else MuseMode.BOOT),
-                if (ready) R.string.home_phase_ready else Notifications.linkText(link),
-                Primary.PAUSE,
-                stepsLeft.takeIf { it > 0 },
-                (link as? Link.Retrying)?.reason,
-            )
+            if (!running) {
+                return HomeModel(HomeStatus.DISCONNECTED, Primary.START)
+            }
+            if (link != Link.Ready) {
+                val raw = (link as? Link.Retrying)?.reason
+                val st = if (link is Link.Retrying) HomeStatus.DISCONNECTED else HomeStatus.CONNECTING
+                return HomeModel(st, Primary.PAUSE, stepsLeft.takeIf { it > 0 }, raw)
+            }
+            if (readOnly) {
+                return HomeModel(HomeStatus.READ_ONLY, Primary.PAUSE, stepsLeft.takeIf { it > 0 })
+            }
+            HomeModel(HomeStatus.READY, Primary.PAUSE, stepsLeft.takeIf { it > 0 })
         }
     }
 }

@@ -1,23 +1,35 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive.ui
 
+import android.Manifest
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,133 +38,388 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import gg.neighbor.musedive.AppStatus
 import gg.neighbor.musedive.BuildConfig
 import gg.neighbor.musedive.R
-import gg.neighbor.musedive.a11y.AppLauncher
-import gg.neighbor.musedive.cue.Notifications
+import gg.neighbor.musedive.core.DeviceColor
+import gg.neighbor.musedive.core.command.SecurityLevel
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
-import gg.neighbor.musedive.ui.theme.ActionRow
-import gg.neighbor.musedive.ui.theme.Key
-import gg.neighbor.musedive.ui.theme.Module
+import gg.neighbor.musedive.talk.TalkTileService
+import gg.neighbor.musedive.ui.theme.FlatDangerButton
+import gg.neighbor.musedive.ui.theme.FlatDivider
+import gg.neighbor.musedive.ui.theme.FlatNavRow
+import gg.neighbor.musedive.ui.theme.FlatOutlinedButton
+import gg.neighbor.musedive.ui.theme.FlatPageColumn
+import gg.neighbor.musedive.ui.theme.FlatSectionHeading
+import gg.neighbor.musedive.ui.theme.FlatToggleRow
+import gg.neighbor.musedive.ui.theme.FlatTopBar
+import gg.neighbor.musedive.ui.theme.LocalPalette
 import gg.neighbor.musedive.ui.theme.MuseType
-import gg.neighbor.musedive.ui.theme.PageTop
-import gg.neighbor.musedive.ui.theme.SectionHeading
-import gg.neighbor.musedive.ui.theme.Signal
 import gg.neighbor.musedive.ui.theme.Space
-import gg.neighbor.musedive.ui.theme.StatusRow
+
+private const val UPSTREAM_REPO_URL = "https://github.com/notef-neighbor/musedive-android"
 
 @Composable
-fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onSetup: () -> Unit) {
+fun DetailsScreen(
+    setup: SetupState,
+    onBack: () -> Unit,
+    onPair: () -> Unit,
+    onSetup: () -> Unit,
+    onOpenBlockedApps: () -> Unit = {},
+    onOpenApprovalSettings: () -> Unit = {},
+    onOpenAuditLogs: () -> Unit = {},
+    onOpenOppoCheck: () -> Unit = {},
+) {
     val context = LocalContext.current
     val app = context.museDive
-    val link by app.status.link.collectAsState()
-    val trace by app.status.trace.entries.collectAsState()
+    val palette = LocalPalette.current
+    val profile by app.prefs.deviceProfile.collectAsState()
     val policy by app.prefs.policy.collectAsState()
+    val link by app.status.link.collectAsState()
     val running by MuseLinkService.running.collectAsState()
-    val apps = remember {
-        AppLauncher(context).apps().filter { it.packageName != context.packageName }.sortedBy { it.label.lowercase() }
+    val avatarOn by app.prefs.showAvatar.collectAsState()
+    val wifiSsidEnabled by app.prefs.wifiSsidEnabled.collectAsState()
+    val retentionDays by app.prefs.auditRetentionDays.collectAsState()
+    val auditEntries by app.auditLog.entries.collectAsState()
+    val autoStartChecked by app.prefs.oppoAutoStartChecked.collectAsState()
+    val recentsLockedChecked by app.prefs.oppoRecentsLockedChecked.collectAsState()
+
+    var showForgetDialog by remember { mutableStateOf(false) }
+    var showNameDialog by remember { mutableStateOf(false) }
+    var showLicenseDialog by remember { mutableStateOf(false) }
+    var nameDraft by remember(profile.displayName) { mutableStateOf(profile.displayName) }
+
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) app.prefs.setWifiSsidEnabled(true)
     }
-    var confirm by remember { mutableStateOf(false) }
-    if (confirm) {
+
+    if (showForgetDialog) {
         AlertDialog(
-            onDismissRequest = { confirm = false },
-            text = { Text(stringResource(R.string.details_confirm_forget)) },
+            onDismissRequest = { showForgetDialog = false },
+            title = { Text("ペアリングを消しますか？") },
+            text = { Text("次に接続するときは、もう一度 Bluetooth でペアリングする必要があります。") },
             confirmButton = {
-                Key(stringResource(R.string.details_forget), {
-                    confirm = false
+                TextButton(onClick = {
+                    showForgetDialog = false
                     app.pairing.clear()
                     MuseLinkService.instance?.restartLink()
-                }, fill = Signal.stop)
+                }) { Text("消去する", color = palette.error) }
             },
-            dismissButton = { Key(stringResource(R.string.details_keep), { confirm = false }) },
+            dismissButton = {
+                TextButton(onClick = { showForgetDialog = false }) { Text("残す") }
+            },
         )
     }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(Modifier.widthIn(max = 560.dp).fillMaxSize().padding(horizontal = Space.side)) {
-            item {
-                PageTop(stringResource(R.string.details_title), onBack)
-                LanguagePicker()
-                SectionHeading("02", stringResource(R.string.details_link))
-                Module {
-                    Text(stringResource(if (policy.paused) R.string.link_paused else Notifications.linkText(link)),
-                        style = MuseType.headline)
-                    (link as? AppStatus.Link.Retrying)?.let {
-                        Text(stringResource(R.string.link_retrying_reason, it.reason), style = MuseType.note)
-                    }
-                    Toggle(stringResource(R.string.home_running), running) { on ->
-                        when {
-                            !on -> MuseLinkService.quit(context)
-                            !setup.essentials -> onSetup()
-                            else -> MuseLinkService.start(context)
-                        }
-                    }
-                    Toggle(stringResource(R.string.home_pause), policy.paused, app.prefs::setPaused)
-                }
-                SectionHeading("03", stringResource(R.string.details_setup))
-                Module {
-                    SetupLamp(R.string.setup_accessibility, setup.accessibility)
-                    SetupLamp(R.string.setup_notifications, setup.notifications)
-                    SetupLamp(R.string.setup_battery, setup.battery)
-                    SetupLamp(R.string.setup_pairing, setup.paired)
-                    ActionRow(stringResource(R.string.home_setup), onSetup, outward = false)
-                    ActionRow(stringResource(R.string.pair_title), if (setup.agreed) onPair else onSetup, outward = false)
-                    if (setup.paired) Key(stringResource(R.string.details_forget), { confirm = true })
-                }
-                SectionHeading("04", stringResource(R.string.details_commands))
-                if (trace.isEmpty()) Text(stringResource(R.string.details_no_commands), style = MuseType.note)
-            }
-            items(trace) { entry ->
-                Text(
-                    stringResource(R.string.details_command_line, entry.command, entry.code, entry.durationMs),
-                    style = MuseType.mono,
-                    color = if (entry.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+
+    if (showNameDialog) {
+        AlertDialog(
+            onDismissRequest = { showNameDialog = false },
+            title = { Text("端末の表示名") },
+            text = {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    label = { Text("例: Pixel用 / OPPO用") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            }
-            item {
-                SectionHeading("05", stringResource(R.string.details_blocked))
-                Text(stringResource(R.string.details_blocked_body), style = MuseType.note)
-            }
-            items(apps, key = { it.packageName + "/" + it.label }) { launcher ->
-                val blocked = launcher.packageName in policy.blockedPackages
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    app.prefs.setDeviceName(nameDraft)
+                    MuseLinkService.instance?.restartLink()
+                    showNameDialog = false
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNameDialog = false }) { Text("キャンセル") }
+            },
+        )
+    }
+
+    if (showLicenseDialog) {
+        AlertDialog(
+            onDismissRequest = { showLicenseDialog = false },
+            title = { Text("ライセンス表記") },
+            text = {
+                Text(
+                    "Muse in Hand は MuseDive for Android (v0.1.2) を土台にした改造版です。\n\n" +
+                        "ライセンス: Apache License 2.0\n" +
+                        "原著作者表示・NOTICE・THIRD_PARTY_NOTICES.md をリポジトリ内に維持しています。",
+                    style = MuseType.note,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showLicenseDialog = false }) { Text("閉じる") }
+            },
+        )
+    }
+
+    val linkLabel = when {
+        policy.paused -> "一時停止中"
+        link == AppStatus.Link.Ready -> "接続済み"
+        link == AppStatus.Link.Connecting -> "接続中"
+        link is AppStatus.Link.Retrying -> "再接続中"
+        link == AppStatus.Link.PairAgain -> "再ペアリングが必要"
+        link == AppStatus.Link.NotPaired -> "未登録"
+        else -> "停止中"
+    }
+
+    val approvalSummary = listOfNotNull(
+        if (policy.approval.confirmDangerWords) "言葉" else null,
+        if (policy.approval.confirmEnterType) "Enter" else null,
+        if (policy.approval.confirmProtectedApps) "アプリ" else null,
+    ).joinToString("・").ifEmpty { "なし" }
+
+    val checkOkCount = listOf(setup.battery, setup.accessibility, autoStartChecked, recentsLockedChecked).count { it }
+
+    FlatPageColumn {
+        FlatTopBar(title = "設定", onBack = onBack)
+
+        // 1. 端末
+        FlatSectionHeading("端末")
+        FlatNavRow(
+            title = "端末の表示名",
+            value = profile.displayName,
+            subtitle = "変更すると再接続して Muse 側の表示に反映します",
+            onClick = {
+                nameDraft = profile.displayName
+                showNameDialog = true
+            },
+        )
+        FlatDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = Space.m),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            Text("端末の色", style = MuseType.body, color = palette.ink, modifier = Modifier.weight(1f))
+            for ((color, label) in listOf(
+                DeviceColor.BLUE to "青",
+                DeviceColor.PURPLE to "紫",
+                DeviceColor.TEAL to "ティール",
+            )) {
+                val selected = profile.color == color
                 Row(
-                    Modifier.fillMaxWidth().toggleable(blocked, role = Role.Checkbox) { on ->
-                        val packages = policy.blockedPackages
-                        app.prefs.setBlocked(if (on) packages + launcher.packageName else packages - launcher.packageName)
-                    }.padding(vertical = Space.m),
-                    horizontalArrangement = Arrangement.spacedBy(Space.m),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) palette.surface else palette.paper)
+                        .clickable { app.prefs.setDeviceColor(color) }
+                        .padding(horizontal = Space.m, vertical = Space.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = blocked, onCheckedChange = null)
-                    Text(launcher.label)
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(palette.deviceAccent(color)))
+                    Spacer(Modifier.width(Space.xs))
+                    Text(
+                        label,
+                        style = MuseType.small.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+                        color = if (selected) palette.ink else palette.ink2,
+                    )
                 }
             }
-            item {
-                Text(stringResource(R.string.details_version, BuildConfig.VERSION_NAME),
-                    Modifier.padding(vertical = Space.xl), style = MuseType.small)
+        }
+        FlatDivider()
+        FlatToggleRow(
+            title = "画面起こし",
+            subtitle = "操作中だけ画面を点けます（既定オフ）。ロック中は解除せず理由を返します。",
+            checked = policy.wakeScreenEnabled,
+            onCheckedChange = app.prefs::setWakeScreenEnabled,
+        )
+
+        // 2. 安全
+        FlatSectionHeading("安全")
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = Space.s),
+            horizontalArrangement = Arrangement.spacedBy(Space.m),
+        ) {
+            val isBackup = policy.securityLevel == SecurityLevel.BACKUP
+            FlatOutlinedButton(
+                text = if (isBackup) "✓ 予備端末" else "予備端末",
+                onClick = { app.prefs.setSecurityLevel(SecurityLevel.BACKUP) },
+                borderColor = if (isBackup) palette.deviceBlue else palette.hairline,
+                modifier = Modifier.weight(1f),
+            )
+            FlatOutlinedButton(
+                text = if (!isBackup) "✓ 本命端末" else "本命端末",
+                onClick = { app.prefs.setSecurityLevel(SecurityLevel.MAIN) },
+                borderColor = if (!isBackup) palette.warn else palette.hairline,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        FlatDivider()
+        FlatNavRow(
+            title = "読ませないアプリ",
+            value = "${policy.blockedPackages.size}件",
+            subtitle = "銀行・決済・パスワード管理・認証アプリなどを保護します",
+            onClick = onOpenBlockedApps,
+        )
+        FlatDivider()
+        FlatToggleRow(
+            title = "読み取り専用モード",
+            subtitle = "画面の読み取りと状態確認だけ許可し、タップや入力を止めます",
+            checked = policy.readOnly,
+            onCheckedChange = app.prefs::setReadOnly,
+        )
+        FlatDivider()
+        FlatNavRow(
+            title = "確認必須の操作",
+            value = approvalSummary,
+            subtitle = "送信・購入・削除などの実行前に確認を求めます（最大90秒）",
+            onClick = onOpenApprovalSettings,
+        )
+        FlatDivider()
+        FlatToggleRow(
+            title = "一時停止",
+            subtitle = "オンの間はすべての指示を受け付けません",
+            checked = policy.paused,
+            onCheckedChange = { on ->
+                app.prefs.setPaused(on)
+                if (on) app.approvals.cancelAll()
+            },
+        )
+
+        // 3. 接続
+        FlatSectionHeading("接続")
+        Text("状態: $linkLabel", style = MuseType.note, color = palette.ink)
+        (link as? AppStatus.Link.Retrying)?.let {
+            val (reason, hint) = UiMessages.errorGuide(it.reason)
+            Text(reason, style = MuseType.small, color = palette.error)
+            if (!hint.isNullOrBlank()) Text(hint, style = MuseType.small, color = palette.ink2)
+        }
+        Spacer(Modifier.height(Space.s))
+        FlatToggleRow(
+            title = "接続を続ける",
+            checked = running,
+            onCheckedChange = { on ->
+                when {
+                    !on -> MuseLinkService.quit(context)
+                    !setup.essentials -> onSetup()
+                    else -> MuseLinkService.start(context)
+                }
+            },
+        )
+        FlatDivider()
+        FlatNavRow(
+            title = "初期設定の手順",
+            onClick = onSetup,
+        )
+        FlatDivider()
+        FlatNavRow(
+            title = "Bluetooth でペアリング",
+            onClick = if (setup.agreed) onPair else onSetup,
+        )
+        FlatDivider()
+        FlatToggleRow(
+            title = "Wi-Fi 回線名（SSID）を返す",
+            subtitle = "状態確認で回線名まで返すときだけオンにします（位置情報権限が必要です）",
+            checked = wifiSsidEnabled,
+            onCheckedChange = { on ->
+                if (!on) {
+                    app.prefs.setWifiSsidEnabled(false)
+                } else {
+                    val granted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    if (granted) app.prefs.setWifiSsidEnabled(true)
+                    else locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                }
+            },
+        )
+        if (setup.paired) {
+            Spacer(Modifier.height(Space.s))
+            FlatOutlinedButton("再接続する", { MuseLinkService.instance?.restartLink() })
+        }
+
+        // 4. 常駐点検
+        FlatSectionHeading("常駐点検（OPPO 向け含む）")
+        FlatNavRow(
+            title = "裏で止まらない設定の点検",
+            value = "$checkOkCount / 4",
+            subtitle = "自動判定2項目＋手動確認2項目",
+            onClick = onOpenOppoCheck,
+        )
+
+        // 5. 画面と音
+        FlatSectionHeading("画面と音")
+        FlatToggleRow(
+            title = "フローティングアバターを表示",
+            subtitle = "画面の端に小さなアバターを表示します",
+            checked = avatarOn,
+            onCheckedChange = app.prefs::setAvatar,
+        )
+        if (Build.VERSION.SDK_INT >= 33) {
+            FlatDivider()
+            FlatNavRow(
+                title = "クイック設定タイルを追加",
+                subtitle = "通知バーからアバター表示を切り替えられます",
+                onClick = {
+                    runCatching {
+                        context.getSystemService(StatusBarManager::class.java).requestAddTileService(
+                            ComponentName(context, TalkTileService::class.java),
+                            context.getString(R.string.tile_label),
+                            Icon.createWithResource(context, R.drawable.ic_talk),
+                            context.mainExecutor,
+                        ) {}
+                    }
+                },
+            )
+        }
+
+        // 6. 記録
+        FlatSectionHeading("記録")
+        FlatNavRow(
+            title = "操作記録を見る",
+            value = "${auditEntries.size}件",
+            subtitle = "画面の文字や入力文は記録しません",
+            onClick = onOpenAuditLogs,
+        )
+        FlatDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = Space.m),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            Text("保持期間", style = MuseType.body, color = palette.ink, modifier = Modifier.weight(1f))
+            for (days in listOf(7, 30, 90)) {
+                val selected = retentionDays == days
+                Text(
+                    "${days}日",
+                    style = MuseType.small.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+                    color = if (selected) palette.deviceBlue else palette.ink2,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) palette.surface else palette.paper)
+                        .clickable {
+                            app.prefs.setAuditRetentionDays(days)
+                            app.auditLog.reloadAndPrune()
+                        }
+                        .padding(horizontal = Space.m, vertical = Space.s),
+                )
             }
         }
-    }
-}
 
-@Composable
-private fun SetupLamp(label: Int, ok: Boolean) {
-    val value = stringResource(if (ok) R.string.done_mark else R.string.state_off)
-    StatusRow(stringResource(label), ok, value, value)
-}
+        // 7. このアプリについて
+        FlatSectionHeading("このアプリについて")
+        Text("Muse in Hand ${BuildConfig.VERSION_NAME}", style = MuseType.note, color = palette.ink)
+        Spacer(Modifier.height(Space.xs))
+        FlatNavRow(
+            title = "公式リポジトリを開く",
+            onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UPSTREAM_REPO_URL))) } },
+        )
+        FlatDivider()
+        FlatNavRow(
+            title = "ライセンス表記（Apache License 2.0）",
+            onClick = { showLicenseDialog = true },
+        )
 
-@Composable
-private fun Toggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = change).padding(vertical = Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, Modifier.weight(1f), style = MuseType.note)
-        Switch(checked, onCheckedChange = null)
+        if (setup.paired) {
+            Spacer(Modifier.height(Space.xxl))
+            FlatDivider()
+            Spacer(Modifier.height(Space.l))
+            FlatDangerButton("ペアリングを消す", { showForgetDialog = true })
+        }
     }
 }

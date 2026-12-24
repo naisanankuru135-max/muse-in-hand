@@ -1,11 +1,15 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -13,9 +17,10 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,18 +33,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
-import gg.neighbor.musedive.R
 import gg.neighbor.musedive.core.pairing.PairingStart
 import gg.neighbor.musedive.pairing.BlePairingPeripheral
-import gg.neighbor.musedive.ui.theme.Key
-import gg.neighbor.musedive.ui.theme.PageColumn
-import gg.neighbor.musedive.ui.theme.PageTop
-import gg.neighbor.musedive.ui.theme.SectionHeading
-import gg.neighbor.musedive.ui.theme.Signal
+import gg.neighbor.musedive.ui.theme.FlatAlertBox
+import gg.neighbor.musedive.ui.theme.FlatDivider
+import gg.neighbor.musedive.ui.theme.FlatOutlinedButton
+import gg.neighbor.musedive.ui.theme.FlatPageColumn
+import gg.neighbor.musedive.ui.theme.FlatPrimaryButton
+import gg.neighbor.musedive.ui.theme.FlatSectionHeading
+import gg.neighbor.musedive.ui.theme.FlatTopBar
+import gg.neighbor.musedive.ui.theme.LocalPalette
+import gg.neighbor.musedive.ui.theme.MuseType
 import gg.neighbor.musedive.ui.theme.Space
 
 private const val SDK_PAGE = "https://gadgets.muse.ai/settings/sdk-tokens"
@@ -47,10 +52,11 @@ private const val SDK_PAGE = "https://gadgets.muse.ai/settings/sdk-tokens"
 @Composable
 fun PairingScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val resources = LocalResources.current
+    val palette = LocalPalette.current
     var token by remember { mutableStateOf("") }
     var peripheral by remember { mutableStateOf<BlePairingPeripheral?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var btNameCheck by remember { mutableStateOf(readBluetoothNameCheck(context)) }
     val focus = LocalFocusManager.current
 
     DisposableEffect(Unit) { onDispose { peripheral?.stop() } }
@@ -63,10 +69,11 @@ fun PairingScreen(onBack: () -> Unit) {
                 .filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         } else emptyList()
         when (PairingStart.decide(token, needed.isEmpty(), afterRequest)) {
-            PairingStart.INVALID -> problem = resources.getString(R.string.pair_ble_token_invalid)
-            PairingStart.DENIED -> problem = resources.getString(R.string.pair_ble_permission)
+            PairingStart.INVALID -> problem = "SDK トークンではないようです（mgst_ で始まります）。"
+            PairingStart.DENIED -> problem = "Bluetooth ペアリングには「付近のデバイス」の許可が必要です。"
             PairingStart.REQUEST -> request(needed.toTypedArray())
             PairingStart.START -> {
+                btNameCheck = readBluetoothNameCheck(context)
                 problem = null
                 peripheral?.stop()
                 val next = BlePairingPeripheral(context, token.trim())
@@ -76,45 +83,92 @@ fun PairingScreen(onBack: () -> Unit) {
                     if (next.state.value !is BlePairingPeripheral.State.Failed) token = ""
                 } catch (_: SecurityException) {
                     next.stop()
-                    problem = resources.getString(R.string.pair_ble_permission)
+                    problem = "Bluetooth ペアリングには「付近のデバイス」の許可が必要です。"
                 }
             }
         }
     }
 
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        btNameCheck = readBluetoothNameCheck(context)
         start(afterRequest = true) {}
     }
 
-    PageColumn {
-        PageTop(stringResource(R.string.pair_title), onBack)
-        SectionHeading("01", stringResource(R.string.pair_ble_title))
-        val current = peripheral
-        val state = current?.state?.collectAsState()?.value
+    val current = peripheral
+    val state = current?.state?.collectAsState()?.value
+
+    FlatPageColumn {
+        FlatTopBar(title = "Bluetooth でペアリング", onBack = onBack)
+
+        FlatSectionHeading("1. SDK トークンを貼り付ける")
+        Text(
+            "gadgets.muse.ai で発行した SDK トークン（mgst_…）を入力します。開始すると入力欄から自動で消去されます。コピー元のクリップボードに残らないようご注意ください。",
+            style = MuseType.note,
+            color = palette.ink2,
+        )
+        Spacer(Modifier.height(Space.s))
+        FlatOutlinedButton("gadgets.muse.ai を開く", {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SDK_PAGE)))
+            } catch (_: ActivityNotFoundException) {
+                problem = SDK_PAGE
+            }
+        })
+        Spacer(Modifier.height(Space.m))
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it; problem = null },
+            label = { Text("SDK トークン（mgst_…）") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(Space.m))
+        FlatDivider()
+
+        FlatSectionHeading("2. Bluetooth 名を確認する")
+        when (val check = btNameCheck) {
+            is BluetoothNameCheck.Result.Ok -> {
+                Text("現在の Bluetooth 名: ${check.name}（問題ありません）", style = MuseType.note, color = palette.ok)
+            }
+            is BluetoothNameCheck.Result.MissingPrefix -> {
+                FlatAlertBox(
+                    title = "Bluetooth 名の変更が必要です",
+                    body = "現在の名前は「${check.name}」です。Muse アプリの一覧に出すため、MG- で始まる短い英数字（例: MG-pixel）に変えてから開始してください。",
+                    accentColor = palette.warn,
+                ) {
+                    FlatOutlinedButton("Bluetooth 設定を開く", { SettingsLinks.open(context, SettingsLinks.bluetooth()) })
+                }
+            }
+            is BluetoothNameCheck.Result.TooLong -> {
+                FlatAlertBox(
+                    title = "Bluetooth 名が長すぎます",
+                    body = "現在の名前（${check.name}）は ${check.byteLength} バイトあり、上限（29 バイト）を超えています。MG-pixel のような短い英数字にしてください。",
+                    accentColor = palette.warn,
+                ) {
+                    FlatOutlinedButton("Bluetooth 設定を開く", { SettingsLinks.open(context, SettingsLinks.bluetooth()) })
+                }
+            }
+            BluetoothNameCheck.Result.Unknown -> {
+                Text(
+                    "権限許可後に現在の Bluetooth 名を確認します。Muse アプリの一覧に出ない場合は、端末名を MG-pixel のような短い英数字に変えてください。",
+                    style = MuseType.note,
+                    color = palette.ink2,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(Space.m))
+        FlatDivider()
+
+        FlatSectionHeading("3. ペアリングを開始する")
+        problem?.let {
+            Text(it, style = MuseType.note, color = palette.error, modifier = Modifier.padding(bottom = Space.s))
+        }
         if (current == null || state is BlePairingPeripheral.State.Failed || state is BlePairingPeripheral.State.Idle) {
-            Text(stringResource(R.string.pair_ble_body))
-            Key(
-                modifier = Modifier.fillMaxWidth().padding(top = Space.l),
-                onClick = {
-                    try {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SDK_PAGE)))
-                    } catch (_: ActivityNotFoundException) {
-                        problem = SDK_PAGE
-                    }
-                },
-            ) { Text(stringResource(R.string.pair_sdk_open)) }
-            problem?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = Space.s)) }
-            OutlinedTextField(
-                value = token,
-                onValueChange = { token = it; problem = null },
-                label = { Text(stringResource(R.string.pair_ble_token)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth().padding(top = Space.m),
-            )
-            Key(
-                fill = Signal.hero,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            FlatPrimaryButton(
+                text = if (token.isBlank()) "貼り付けて開始" else "Bluetooth ペアリングを開始",
                 onClick = {
                     if (token.isBlank()) {
                         val pasted = try {
@@ -124,28 +178,63 @@ fun PairingScreen(onBack: () -> Unit) {
                             null
                         }
                         if (pasted == null) {
-                            problem = resources.getString(R.string.pair_ble_token_invalid)
-                            return@Key
+                            problem = "SDK トークンではないようです（mgst_ で始まります）。"
+                            return@FlatPrimaryButton
                         }
                         token = pasted
                     }
                     start(afterRequest = false) { permissions.launch(it) }
                 },
-            ) {
-                Text(stringResource(if (token.isBlank()) R.string.pair_ble_paste else R.string.pair_ble_start))
-            }
+            )
         } else if (state !is BlePairingPeripheral.State.Paired) {
-            Key(modifier = Modifier.padding(top = 8.dp), onClick = { current.stop() }) {
-                Text(stringResource(R.string.pair_ble_stop))
-            }
+            FlatOutlinedButton("やめる", { current.stop() })
         }
-        val line = when (state) {
-            BlePairingPeripheral.State.Advertising -> stringResource(R.string.pair_ble_waiting)
-            BlePairingPeripheral.State.Connected -> stringResource(R.string.pair_ble_connected)
-            is BlePairingPeripheral.State.Paired -> stringResource(R.string.pair_ok, state.vmName)
-            is BlePairingPeripheral.State.Failed -> if (problem == null) stringResource(R.string.pair_ble_failed, state.reason) else null
+
+        val statusMessage = when (state) {
+            BlePairingPeripheral.State.Advertising -> "この画面を開いたまま、別の端末の Muse アプリで「ガジェットを追加」を選んでください。"
+            BlePairingPeripheral.State.Connected -> "Muse アプリとつながりました。確認が終わるまでこのままお待ちください…"
+            is BlePairingPeripheral.State.Paired -> "ペアリングが完了しました（${state.vmName}）"
+            is BlePairingPeripheral.State.Failed -> if (problem == null) "ペアリングが止まりました（${state.reason}）" else null
             else -> null
         }
-        line?.let { Text(it, Modifier.padding(top = 8.dp)) }
+        if (statusMessage != null) {
+            Spacer(Modifier.height(Space.m))
+            val color = when (state) {
+                is BlePairingPeripheral.State.Paired -> palette.ok
+                is BlePairingPeripheral.State.Failed -> palette.error
+                else -> palette.ink
+            }
+            Text(statusMessage, style = MuseType.note, color = color)
+        }
+
+        Spacer(Modifier.height(Space.m))
+        FlatDivider()
+
+        FlatSectionHeading("4. 別の端末の Muse アプリで追加する")
+        Text(
+            "Muse アプリのデバイス追加画面で、MG- から始まる端末を選んでください。\nOPPO A5 5G 自身を登録する場合は、Pixel 6a 側に一時的に Muse アプリを入れて追加してください。",
+            style = MuseType.note,
+            color = palette.ink2,
+        )
+
+        FlatSectionHeading("5. 完了したら Bluetooth 名を戻す")
+        Text(
+            "登録が終わったら、変更した Bluetooth 名は元の名前に戻して構いません。",
+            style = MuseType.note,
+            color = palette.ink2,
+        )
     }
+}
+
+@SuppressLint("MissingPermission")
+private fun readBluetoothNameCheck(context: Context): BluetoothNameCheck.Result {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+    ) {
+        return BluetoothNameCheck.Result.Unknown
+    }
+    val name = runCatching {
+        context.getSystemService(BluetoothManager::class.java)?.adapter?.name
+    }.getOrNull()
+    return BluetoothNameCheck.evaluate(name)
 }

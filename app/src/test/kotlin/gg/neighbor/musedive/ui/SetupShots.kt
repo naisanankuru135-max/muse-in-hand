@@ -1,5 +1,6 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive.ui
 
@@ -17,67 +18,60 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = Shots.PHONE, sdk = [35])
+@Config(qualifiers = Shots.PHONE + "-ja", sdk = [35])
 class SetupShots {
     @get:Rule val compose = createComposeRule()
     private val initial = SetupState(false, false, false, false, false)
 
     @Test fun welcome() {
         compose.shoot("setup_welcome") { SetupPage(Step.WELCOME, initial) {} }
-        compose.onNodeWithText("English").assertIsDisplayed()
+        compose.onNodeWithText("Muse in Hand へようこそ").assertIsDisplayed()
+    }
+
+    @Test fun deviceStepShowsColorsAndLevels() {
+        compose.shoot("setup_device") { SetupPage(Step.DEVICE, initial) {} }
+        compose.onNodeWithText("予備端末").assertIsDisplayed()
+        compose.onNodeWithText("本命端末").assertIsDisplayed()
     }
 
     @Test fun consentBeforeSettings() {
         var action: SetupAction? = null
         compose.shoot("setup_disclosure") { SetupPage(Step.DISCLOSURE, initial) { action = it } }
-        compose.onNodeWithText("Open settings").assertDoesNotExist()
-        compose.onNodeWithText("Not now").performClick()
+        compose.onNodeWithText("ユーザー補助を開く").assertDoesNotExist()
+        compose.onNodeWithText("今はしない").performClick()
         assertEquals(SetupAction.DECLINE, action)
     }
 
     @Test fun restoredStepStillNeedsConsent() {
         compose.shoot("setup_guard") { SetupPage(Step.ACCESSIBILITY, initial) {} }
-        compose.onNodeWithText("Open settings").assertDoesNotExist()
-        compose.onNodeWithText("Agree").assertExists()
+        compose.onNodeWithText("ユーザー補助を開く").assertDoesNotExist()
+        compose.onNodeWithText("同意する").assertExists()
     }
 
-    @Config(qualifiers = "+ja")
-    @Test fun restricted() {
+    @Test fun restrictedShowsOrderedSteps() {
         compose.shoot("setup_accessibility_ja") { SetupPage(Step.ACCESSIBILITY, initial.copy(agreed = true)) {} }
         compose.onNodeWithText("制限付き設定", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("アプリ情報を開く").assertIsDisplayed()
     }
 
-    @Config(qualifiers = "+ja-night")
-    @Test fun shortcut() = compose.shoot("setup_shortcut_ja") {
-        SetupPage(Step.BUTTON, initial.copy(agreed = true)) {}
-    }
-
-    @Test fun blockedNotificationsHaveSettingsFallback() {
-        var action: SetupAction? = null
-        compose.shoot("setup_notifications") {
-            SetupPage(Step.NOTIFICATIONS, initial.copy(agreed = true)) { action = it }
+    @Test fun oppoBatteryNotice() {
+        compose.shoot("setup_battery_oppo") {
+            SetupPage(Step.BATTERY, initial.copy(agreed = true), isOppo = true) {}
         }
-        compose.onNodeWithText("Open App info").performClick()
-        assertEquals(SetupAction.APP_INFO, action)
+        compose.onNodeWithText("OPPO（ColorOS）", substring = true).assertIsDisplayed()
     }
 
     @Test fun blePairingOnly() {
         compose.shoot("pairing") { PairingScreen {} }
-        compose.onNodeWithText("Pair over Bluetooth").assertIsDisplayed()
-        compose.onNodeWithText("Mac").assertDoesNotExist()
-        compose.onNodeWithText("Windows").assertDoesNotExist()
-        compose.onNodeWithText("Scan QR code").assertDoesNotExist()
-    }
-
-    @Config(qualifiers = "+ja")
-    @Test fun blePairingJapanese() {
-        compose.shoot("pairing_ja") { PairingScreen {} }
         compose.onNodeWithText("Bluetooth でペアリング").assertIsDisplayed()
+        compose.onNodeWithText("1. SDK トークンを貼り付ける").assertIsDisplayed()
+        compose.onNodeWithText("2. Bluetooth 名を確認する").assertIsDisplayed()
         compose.onNodeWithText("Mac").assertDoesNotExist()
+        compose.onNodeWithText("QR コードを読み取る").assertDoesNotExist()
     }
 
     @Test fun skippedEssentials() {
         compose.shoot("setup_skipped") { SetupPage(Step.START, initial.copy(agreed = true)) {} }
-        compose.onNodeWithText("Start").assertDoesNotExist()
+        compose.onNodeWithText("ホームへ").assertIsDisplayed()
     }
 }

@@ -60,6 +60,7 @@ object SettingsLinks {
     fun accessibility() = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
     fun appInfo(context: Context) = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
     fun battery() = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    fun bluetooth() = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
     fun defaultApps() = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
 
     fun open(context: Context, intent: Intent) {

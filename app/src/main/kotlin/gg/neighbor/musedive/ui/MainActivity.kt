@@ -1,5 +1,6 @@
 // Copyright 2026 notef
 // SPDX-License-Identifier: Apache-2.0
+// Modified for Muse in Hand. See NOTICE and THIRD_PARTY_NOTICES.md.
 
 package gg.neighbor.musedive.ui
 
@@ -12,24 +13,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import gg.neighbor.musedive.museDive
-import gg.neighbor.musedive.ui.theme.LocalPalette
 import gg.neighbor.musedive.ui.theme.MuseDiveTheme
 
-/** The app's one activity: setup until the essentials are done, then home, details and pairing. */
 class MainActivity : ComponentActivity() {
-    /** Bumped on every resume, so screens re-read the live setup state after a trip to Settings. */
     private val resumes = mutableIntStateOf(0)
 
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(Language.wrap(newBase))
@@ -39,7 +38,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MuseDiveTheme {
-                Box(Modifier.fillMaxSize().background(LocalPalette.current.paper).safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
                     Root(resumes.intValue)
                 }
             }
@@ -58,7 +57,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Screen { SETUP, HOME, DETAILS, PAIRING }
+enum class Screen {
+    SETUP,
+    HOME,
+    PAIRING,
+    SETTINGS,
+    BLOCKED_APPS,
+    APPROVAL_SETTINGS,
+    AUDIT_LOGS,
+    OPPO_CHECK,
+}
 
 @Composable
 private fun Root(resumes: Int) {
@@ -67,28 +75,57 @@ private fun Root(resumes: Int) {
     val paired by context.museDive.pairing.paired.collectAsState()
     var refresh by remember { mutableIntStateOf(0) }
     val setup = remember(resumes, refresh) { SetupState.read(context) }.copy(paired = paired)
-    var screen by rememberSaveable { mutableStateOf(if (setup.essentials && context.museDive.prefs.setupStep == null) Screen.HOME else Screen.SETUP) }
-    var returnTo by rememberSaveable { mutableStateOf(Screen.HOME) }
-    BackHandler(enabled = screen == Screen.DETAILS || screen == Screen.PAIRING) {
-        screen = if (screen == Screen.PAIRING) returnTo else Screen.HOME
+    var screen by rememberSaveable {
+        mutableStateOf(if (setup.essentials && context.museDive.prefs.setupStep == null) Screen.HOME else Screen.SETUP)
     }
+    var returnTo by rememberSaveable { mutableStateOf(Screen.HOME) }
+
+    BackHandler(enabled = screen != Screen.HOME && screen != Screen.SETUP) {
+        screen = when (screen) {
+            Screen.PAIRING -> returnTo
+            Screen.BLOCKED_APPS, Screen.APPROVAL_SETTINGS, Screen.AUDIT_LOGS, Screen.OPPO_CHECK -> Screen.SETTINGS
+            else -> Screen.HOME
+        }
+    }
+
     val openPair = {
         returnTo = screen
         screen = Screen.PAIRING
     }
+
     when (screen) {
         Screen.SETUP -> holder.SaveableStateProvider("guide") {
-            Onboarding(resumes, onPair = openPair, onDone = {
-                context.museDive.prefs.setupStep = null
-                holder.removeState("guide")
-                refresh++
-                screen = Screen.HOME
-            })
+            Onboarding(
+                resumes = resumes,
+                onPair = openPair,
+                onDone = {
+                    context.museDive.prefs.setupStep = null
+                    holder.removeState("guide")
+                    refresh++
+                    screen = Screen.HOME
+                },
+            )
         }
-        Screen.HOME -> HomeScreen(setup, onDetails = { screen = Screen.DETAILS },
-            onSetup = { screen = Screen.SETUP }, onPair = openPair)
-        Screen.DETAILS -> DetailsScreen(setup, onBack = { screen = Screen.HOME },
-            onPair = openPair, onSetup = { screen = Screen.SETUP })
+        Screen.HOME -> HomeScreen(
+            setup = setup,
+            onSettings = { screen = Screen.SETTINGS },
+            onSetup = { screen = Screen.SETUP },
+            onPair = openPair,
+        )
+        Screen.SETTINGS -> DetailsScreen(
+            setup = setup,
+            onBack = { screen = Screen.HOME },
+            onPair = openPair,
+            onSetup = { screen = Screen.SETUP },
+            onOpenBlockedApps = { screen = Screen.BLOCKED_APPS },
+            onOpenApprovalSettings = { screen = Screen.APPROVAL_SETTINGS },
+            onOpenAuditLogs = { screen = Screen.AUDIT_LOGS },
+            onOpenOppoCheck = { screen = Screen.OPPO_CHECK },
+        )
         Screen.PAIRING -> PairingScreen(onBack = { screen = returnTo })
+        Screen.BLOCKED_APPS -> BlockedAppsScreen(onBack = { screen = Screen.SETTINGS })
+        Screen.APPROVAL_SETTINGS -> ApprovalSettingsScreen(onBack = { screen = Screen.SETTINGS })
+        Screen.AUDIT_LOGS -> AuditLogScreen(onBack = { screen = Screen.SETTINGS })
+        Screen.OPPO_CHECK -> OppoCheckScreen(setup = setup, onBack = { screen = Screen.SETTINGS })
     }
 }
