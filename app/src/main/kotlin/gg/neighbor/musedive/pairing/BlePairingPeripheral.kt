@@ -25,6 +25,7 @@ import gg.neighbor.musedive.core.muse.MusePairingRecord
 import gg.neighbor.musedive.core.pairing.PairingCheck
 import gg.neighbor.musedive.core.pairing.PairingResponder
 import gg.neighbor.musedive.link.MuseLinkService
+import gg.neighbor.musedive.link.OkHttpMuseHttp
 import gg.neighbor.musedive.museDive
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -182,7 +183,7 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String) {
     }
 
     private fun provisioned(record: MusePairingRecord) = scope.launch {
-        when (val checked = PairingCheck.verify(record)) {
+        when (val checked = PairingCheck.verify(record, BuildConfig.VERSION_NAME, PairingCheck.retryReads(OkHttpMuseHttp()))) {
             is PairingCheck.Result.Ok -> {
                 val saved = runCatching { context.museDive.pairing.save(checked.record) }.isSuccess
                 send(synchronized(lock) { if (saved) responder.verified(true) else responder.storageFailed() })
