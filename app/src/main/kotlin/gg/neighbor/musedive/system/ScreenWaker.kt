@@ -24,9 +24,11 @@ class ScreenWaker(context: Context) {
         }.getOrDefault(false)
     }
 
-    fun release() = synchronized(lock) {
-        runCatching {
-            wakeLock?.let { if (it.isHeld) it.release() }
+    fun release() {
+        synchronized(lock) {
+            runCatching {
+                wakeLock?.let { if (it.isHeld) it.release() }
+            }
         }
     }
 

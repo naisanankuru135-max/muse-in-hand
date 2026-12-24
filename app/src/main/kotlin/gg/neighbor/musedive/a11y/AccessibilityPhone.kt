@@ -111,7 +111,9 @@ class AccessibilityPhone(context: Context) : PhoneActions {
 
     override suspend fun wakeScreen(): Boolean = waker.wake()
 
-    override fun releaseWake() = waker.release()
+    override fun releaseWake() {
+        waker.release()
+    }
 
     override suspend fun focusedField(): TextField? = service?.let { TextEntry(it).focused() }
     override suspend fun reread(field: TextField): TextField? = service?.let { TextEntry(it).reread(field) }
