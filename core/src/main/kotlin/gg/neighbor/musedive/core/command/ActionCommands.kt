@@ -29,18 +29,13 @@ internal class ActionCommands(
             val index = (p.int("index") ?: 0).coerceAtLeast(0)
             val hit = found.getOrNull(index) ?: run {
                 val nearby = ScreenText.nearestCandidates(snap.items, label, limit = 4)
-                val suffix = buildString {
-                    append(" (screen_items=${snap.items.size}")
-                    if (nearby.isNotEmpty()) append(", nearby=[${nearby.joinToString(", ")}]")
-                    append(")")
-                }
                 val extra = linkedMapOf<String, JsonElement>(
                     "screen_items" to JsonPrimitive(snap.items.size),
                 )
                 if (nearby.isNotEmpty()) {
                     extra["nearby_candidates"] = kotlinx.serialization.json.JsonArray(nearby.map(::JsonPrimitive))
                 }
-                return fail("label not found on screen: $label$suffix", extra)
+                return fail("label not found on screen: $label", extra)
             }
             target = hit
             Point(hit.centerX, hit.centerY)

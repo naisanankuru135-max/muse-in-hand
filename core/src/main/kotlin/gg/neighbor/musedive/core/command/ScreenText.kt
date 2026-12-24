@@ -30,12 +30,16 @@ object ScreenText {
         val exact = items.filter { item ->
             searchableLabels(item).any { fold(it) == wanted }
         }
-        val matched = exact.ifEmpty {
-            items.filter { item ->
-                searchableLabels(item).any { fold(it).contains(wanted) }
-            }
+        val partial = items.filter { item ->
+            searchableLabels(item).any { fold(it).contains(wanted) }
         }
-        return if (preferEditable) matched.sortedByDescending { it.editable } else matched
+        if (preferEditable) {
+            val editableExact = exact.filter { it.editable }
+            if (editableExact.isNotEmpty()) return editableExact
+            val editablePartial = partial.filter { it.editable }
+            if (editablePartial.isNotEmpty()) return editablePartial
+        }
+        return exact.ifEmpty { partial }
     }
 
     /** Returns up to [limit] distinct non-password candidate display texts closest to [label]. */
