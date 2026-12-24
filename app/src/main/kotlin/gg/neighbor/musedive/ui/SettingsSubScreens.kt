@@ -347,7 +347,7 @@ fun OppoCheckScreen(setup: SetupState, onBack: () -> Unit) {
     val palette = LocalPalette.current
     val autoStart by app.prefs.oppoAutoStartChecked.collectAsState()
     val recentsLocked by app.prefs.oppoRecentsLockedChecked.collectAsState()
-    val fgsType by MuseLinkService.foregroundServiceType.collectAsState()
+    val fgsType by MuseLinkService.serviceTypeLabel.collectAsState()
     var micGranted by remember {
         mutableStateOf(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }

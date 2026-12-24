@@ -141,7 +141,7 @@ class MuseLinkService : Service() {
         instance = null
         running.value = false
         micServiceActive.value = false
-        foregroundServiceType.value = "stopped"
+        serviceTypeLabel.value = "stopped"
         app.linkDiagnostics.noteServiceState("stopped", false)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
         app.approvals.cancelAll()
@@ -324,7 +324,7 @@ class MuseLinkService : Service() {
             }
             val typeLabel = if (activeMic) "special_use+microphone" else "special_use"
             micServiceActive.value = activeMic
-            foregroundServiceType.value = typeLabel
+            serviceTypeLabel.value = typeLabel
             app.linkDiagnostics.noteServiceState(typeLabel, activeMic)
             true
         } catch (e: IllegalStateException) {
@@ -348,7 +348,7 @@ class MuseLinkService : Service() {
 
         val running = MutableStateFlow(false)
         val micServiceActive = MutableStateFlow(false)
-        val foregroundServiceType = MutableStateFlow("stopped")
+        val serviceTypeLabel = MutableStateFlow("stopped")
         @Volatile var instance: MuseLinkService? = null
             private set
 
