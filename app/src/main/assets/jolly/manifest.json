@@ -1,107 +1,107 @@
 [
-    {
-        "fps":  6,
-        "loop":  true,
-        "name":  "idle",
-        "ext":  "webp",
-        "count":  6
-    },
-    {
-        "fps":  12,
-        "loop":  true,
-        "name":  "walk",
-        "ext":  "webp",
-        "count":  6
-    },
-    {
-        "fps":  12,
-        "loop":  true,
-        "name":  "roll",
-        "ext":  "webp",
-        "count":  6
-    },
-    {
-        "fps":  3,
-        "loop":  true,
-        "name":  "lounge",
-        "ext":  "webp",
-        "count":  2
-    },
-    {
-        "fps":  10,
-        "loop":  false,
-        "name":  "jump_up",
-        "ext":  "webp",
-        "count":  2
-    },
-    {
-        "fps":  8,
-        "loop":  true,
-        "name":  "fall",
-        "ext":  "webp",
-        "count":  1
-    },
-    {
-        "fps":  12,
-        "loop":  false,
-        "name":  "land",
-        "ext":  "webp",
-        "count":  2
-    },
-    {
-        "fps":  10,
-        "loop":  true,
-        "name":  "happy",
-        "ext":  "webp",
-        "count":  4
-    },
-    {
-        "fps":  4,
-        "loop":  true,
-        "name":  "cool",
-        "ext":  "webp",
-        "count":  2
-    },
-    {
-        "fps":  4,
-        "loop":  true,
-        "name":  "thinking",
-        "ext":  "webp",
-        "count":  2
-    },
-    {
-        "fps":  2,
-        "loop":  true,
-        "name":  "sleep",
-        "ext":  "webp",
-        "count":  2
-    },
-    {
-        "fps":  3,
-        "loop":  true,
-        "name":  "error",
-        "ext":  "webp",
-        "count":  2
-    },
-    {
-        "fps":  10,
-        "loop":  true,
-        "name":  "drag",
-        "ext":  "webp",
-        "count":  2
-    },
-    {
-        "fps":  2,
-        "loop":  true,
-        "name":  "beanie",
-        "ext":  "webp",
-        "count":  2
-    },
-    {
-        "fps":  2,
-        "loop":  true,
-        "name":  "raincoat",
-        "ext":  "webp",
-        "count":  2
-    }
+  {
+    "name": "idle",
+    "count": 6,
+    "fps": 3,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "walk",
+    "count": 2,
+    "fps": 6,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "roll",
+    "count": 2,
+    "fps": 5,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "lounge",
+    "count": 1,
+    "fps": 2,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "jump_up",
+    "count": 1,
+    "fps": 8,
+    "loop": false,
+    "ext": "webp"
+  },
+  {
+    "name": "fall",
+    "count": 1,
+    "fps": 6,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "land",
+    "count": 1,
+    "fps": 8,
+    "loop": false,
+    "ext": "webp"
+  },
+  {
+    "name": "happy",
+    "count": 2,
+    "fps": 6,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "cool",
+    "count": 1,
+    "fps": 2,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "thinking",
+    "count": 1,
+    "fps": 2,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "sleep",
+    "count": 1,
+    "fps": 2,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "error",
+    "count": 1,
+    "fps": 2,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "drag",
+    "count": 2,
+    "fps": 5,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "beanie",
+    "count": 1,
+    "fps": 2,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "raincoat",
+    "count": 1,
+    "fps": 2,
+    "loop": true,
+    "ext": "webp"
+  }
 ]

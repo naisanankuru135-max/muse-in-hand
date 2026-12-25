@@ -128,6 +128,17 @@ class JollyPhysics(
             easeScale(dt)
             return JollyFrame(x, y, scaleX, scaleY, facingRight, JollyState.ERROR, false, y + spriteSize, 0.9f, false, false)
         }
+        // Apply explicit manual outfit immediately when user picks one in Settings.
+        val forced = when (outfit) {
+            JollyOutfit.NIGHTCAP -> JollyState.SLEEP
+            JollyOutfit.BEANIE -> JollyState.BEANIE
+            JollyOutfit.RAINCOAT -> JollyState.RAINCOAT
+            else -> null
+        }
+        if (forced != null && state != forced) {
+            state = forced
+            stateTimer = 8f
+        }
 
         // Handle jumping / falling arc
         if (state == JollyState.JUMP_UP || state == JollyState.FALL) {
