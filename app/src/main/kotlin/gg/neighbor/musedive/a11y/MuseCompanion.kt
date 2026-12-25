@@ -57,7 +57,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     private val launcher = AppLauncher(service)
     private val position = service.getSharedPreferences("avatar_position", Context.MODE_PRIVATE)
     private val sprites = JollySpriteStore(service)
-    private val spriteSidePx = dp(74).toFloat()
+    private val spriteSidePx = dp(92).toFloat()
     private val viewExtraBottomPx = dp(8).toFloat()
     private val physics = JollyPhysics(spriteSize = spriteSidePx)
 
@@ -193,7 +193,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
         look = MuseLook(if (working) MuseMode.THINKING else MuseMode.IDLE, working)
         contentDescription = service.getString(if (peeking) R.string.avatar_show else R.string.app_name)
         params.flags = flagsBase or if (working) Params.FLAG_NOT_TOUCHABLE else 0
-        val sz = dp(if (peeking) 48 else if (use3dActive) 74 else 84)
+        val sz = dp(if (peeking) 52 else if (use3dActive) 92 else 84)
         params.width = sz
         params.height = sz + if (use3dActive && !peeking) dp(8) else 0
         if (use3dActive) {
