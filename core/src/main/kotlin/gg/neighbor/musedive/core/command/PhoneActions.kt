@@ -98,6 +98,24 @@ interface PhoneActions {
 
     suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long): Boolean
 
+    /** Curved multi-point swipe through [points] in dp (STEP 2). */
+    suspend fun swipeCurve(points: List<Point>, durationMs: Long): Boolean =
+        if (points.size >= 2) swipe(points.first().x, points.first().y, points.last().x, points.last().y, durationMs) else false
+
+    /** Two-finger pinch/spread gesture (STEP 2). */
+    suspend fun pinch(
+        s1From: Point,
+        s1To: Point,
+        s2From: Point,
+        s2To: Point,
+        durationMs: Long,
+    ): Boolean = false
+
+    /** Allowlisted notification digest (STEP 2). */
+    fun notifications(limit: Int = 20): List<NotificationItem> = emptyList()
+    fun notificationListenerEnabled(): Boolean = false
+    fun notificationAllowCount(): Int = 0
+
     suspend fun global(action: GlobalAction): Boolean
 
     /** Scrolls the largest scrollable view; false when there is none or it would not move. */

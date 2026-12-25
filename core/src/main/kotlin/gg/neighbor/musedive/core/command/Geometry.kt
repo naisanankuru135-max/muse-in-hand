@@ -30,6 +30,37 @@ object SwipeGeometry {
      * brisk scroll that still stops where a list ends; below 90 ms Android may read a fling as a tap.
      */
     fun durationMs(speed: Int?): Long = (3600.0 / (speed ?: 12).coerceIn(1, 40)).toLong().coerceIn(90, 1500)
+
+    /** Sample a quadratic Bezier curve from [from] through [control] to [to] into [steps] segments. */
+    fun curvePoints(from: Point, control: Point, to: Point, steps: Int = 12): List<Point> {
+        val n = steps.coerceIn(2, 32)
+        return (0..n).map { i ->
+            val t = i.toDouble() / n
+            val u = 1.0 - t
+            Point(
+                u * u * from.x + 2.0 * u * t * control.x + t * t * to.x,
+                u * u * from.y + 2.0 * u * t * control.y + t * t * to.y,
+            )
+        }
+    }
+
+    /** Compute two-finger pinch strokes around [center]. [scale] > 1 zooms in (spread), < 1 zooms out (pinch). */
+    fun pinchStrokes(
+        center: Point,
+        scale: Double,
+        width: Double,
+        height: Double,
+        baseSpanDp: Double = 80.0,
+    ): Pair<Pair<Point, Point>, Pair<Point, Point>> {
+        val clampedScale = scale.coerceIn(0.25, 4.0)
+        val halfStart = if (clampedScale >= 1.0) baseSpanDp * 0.4 else baseSpanDp * 1.15
+        val halfEnd = (halfStart * clampedScale).coerceIn(12.0, minOf(width, height) * 0.42)
+        val f1 = clamp(Point(center.x - halfStart, center.y), width, height)
+        val t1 = clamp(Point(center.x - halfEnd, center.y), width, height)
+        val f2 = clamp(Point(center.x + halfStart, center.y), width, height)
+        val t2 = clamp(Point(center.x + halfEnd, center.y), width, height)
+        return (f1 to t1) to (f2 to t2)
+    }
 }
 
 /** Picking an app from the launcher's list by what Muse calls it. */

@@ -6,7 +6,7 @@ package gg.neighbor.musedive.core.plan
 import java.text.BreakIterator
 
 /** A short script for the phone: each step is carried out and checked on the screen before the next one starts. */
-data class PilotPlan(val steps: List<Step>) {
+data class PilotPlan(val steps: List<Step>, val version: Int = 1) {
     enum class Direction { DOWN, UP }
 
     sealed class Step {
@@ -14,7 +14,13 @@ data class PilotPlan(val steps: List<Step>) {
         /** Every name is an acceptable label of the result. */
         data class Open(val names: List<String>) : Step()
         data class Tap(val labels: List<String>) : Step()
+        /** v2: tap explicit screen coordinates in dp. */
+        data class TapXY(val x: Double, val y: Double) : Step()
+        /** v2: long-press explicit screen coordinates in dp for [ms] ms. */
+        data class LongTap(val x: Double, val y: Double, val ms: Int = 600) : Step()
         data class See(val labels: List<String>) : Step()
+        /** v2: wait up to [timeoutSec] for any label in [labels] to appear. */
+        data class WaitFor(val labels: List<String>, val timeoutSec: Double = 8.0) : Step()
         data object Back : Step()
         data class Scroll(val direction: Direction) : Step()
         data class Wait(val seconds: Double) : Step()
@@ -24,6 +30,7 @@ data class PilotPlan(val steps: List<Step>) {
 
     companion object {
         const val MAX_STEPS = 16
+        const val MAX_STEPS_V2 = 64
     }
 }
 

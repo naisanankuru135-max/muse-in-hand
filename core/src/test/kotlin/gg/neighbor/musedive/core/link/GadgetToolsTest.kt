@@ -15,8 +15,8 @@ import kotlinx.serialization.json.jsonPrimitive
 class GadgetToolsTest {
     companion object {
         val TOOLS = setOf(
-            "camera.capture", "phone.screen", "phone.tap", "phone.type", "phone.key", "phone.swipe", "phone.open",
-            "phone.home", "phone.back", "phone.run", "device.health", "device.guide",
+            "camera.capture", "phone.screen", "phone.tap", "phone.type", "phone.key", "phone.swipe", "phone.pinch",
+            "phone.notifications", "phone.open", "phone.home", "phone.back", "phone.run", "device.health", "device.guide",
         )
 
         private val PARAMS: Map<String, Triple<Map<String, String>, Map<String, String>, Int>> = mapOf(
@@ -28,7 +28,9 @@ class GadgetToolsTest {
                 "index" to "number", "enter" to "boolean", "clear" to "boolean", "refocus" to "boolean", "method" to "string"), 60000),
             "phone.key" to Triple(mapOf("key" to "string"), emptyMap(), 15000),
             "phone.swipe" to Triple(emptyMap(), mapOf("direction" to "string", "from_x" to "number", "from_y" to "number",
-                "to_x" to "number", "to_y" to "number", "speed" to "integer"), 30000),
+                "to_x" to "number", "to_y" to "number", "via_x" to "number", "via_y" to "number", "speed" to "integer"), 30000),
+            "phone.pinch" to Triple(mapOf("scale" to "number"), mapOf("x" to "number", "y" to "number", "duration_ms" to "integer"), 30000),
+            "phone.notifications" to Triple(emptyMap(), mapOf("limit" to "integer"), 15000),
             "phone.open" to Triple(mapOf("name" to "string"), emptyMap(), 45000),
             "phone.home" to Triple(emptyMap(), emptyMap(), 30000),
             "phone.back" to Triple(emptyMap(), emptyMap(), 20000),

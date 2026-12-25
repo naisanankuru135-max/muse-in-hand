@@ -121,10 +121,41 @@ internal class ActionCommands(
         val before = results.signature()
         val start = clock.nowMs()
         val (from, to) = stroke
-        if (!phone.swipe(from.x, from.y, to.x, to.y, SwipeGeometry.durationMs(p.int("speed")))) {
-            return fail("swipe failed: the gesture could not be delivered")
+        val durationMs = SwipeGeometry.durationMs(p.int("speed"))
+        val vx = p.number("via_x")
+        val vy = p.number("via_y")
+        val ok = if (vx != null && vy != null) {
+            val ctrl = SwipeGeometry.clamp(Point(vx, vy), size.x, size.y)
+            phone.swipeCurve(SwipeGeometry.curvePoints(from, ctrl, to), durationMs)
+        } else {
+            phone.swipe(from.x, from.y, to.x, to.y, durationMs)
         }
+        if (!ok) return fail("swipe failed: the gesture could not be delivered")
         return results.finish(start, before)
+    }
+
+    suspend fun pinch(p: Params): JsonObject {
+        val size = phone.displaySizeDp()
+        val cx = p.number("x") ?: (size.x * 0.5)
+        val cy = p.number("y") ?: (size.y * 0.5)
+        val scale = p.number("scale") ?: return fail("phone.pinch requires scale (e.g. 2.0 zoom in, 0.5 zoom out)")
+        val durationMs = (p.int("duration_ms") ?: 360).toLong().coerceIn(100L, 2000L)
+        val center = SwipeGeometry.clamp(Point(cx, cy), size.x, size.y)
+        val (s1, s2) = SwipeGeometry.pinchStrokes(center, scale, size.x, size.y)
+        val before = results.signature()
+        val start = clock.nowMs()
+        if (!phone.pinch(s1.first, s1.second, s2.first, s2.second, durationMs)) {
+            return fail("pinch failed: the gesture could not be delivered")
+        }
+        return results.finish(start, before, mapOf("scale" to JsonPrimitive(scale)))
+    }
+
+    fun notifications(p: Params): JsonObject {
+        val limit = (p.int("limit") ?: 20).coerceIn(1, 50)
+        val enabled = phone.notificationListenerEnabled()
+        val allowCount = phone.notificationAllowCount()
+        val items = if (enabled) phone.notifications(limit) else emptyList()
+        return LinkResult.ok(NotificationDigest.toJson(items, enabled, allowCount))
     }
 
     suspend fun back(): JsonObject {

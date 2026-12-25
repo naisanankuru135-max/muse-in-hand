@@ -46,6 +46,11 @@ class PilotAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         lastEventMs = SystemClock.uptimeMillis()
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
+        ) {
+            companionFace?.onWindowChanged(event.packageName?.toString())
+        }
         ensureLinkRunning(force = false)
         val forceStop = museDive.prefs.policy.value.forceStopPackages
         if (current !== this || event == null || !PaymentStop.matches(event.eventType, event.packageName, forceStop)) return

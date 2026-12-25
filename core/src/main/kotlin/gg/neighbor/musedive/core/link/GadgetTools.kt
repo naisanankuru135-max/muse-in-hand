@@ -64,15 +64,26 @@ object GadgetTools {
             })
         tool("phone.key", "Press a key or shortcut (e.g. enter, backspace, back, home, recents, notifications, ctrl+a, ctrl+v).$RESULT", 15000,
             required = { param("key", "string", "Key name or modifier combo joined by +.") })
-        tool("phone.swipe", "Swipe by direction or from (from_x, from_y) to (to_x, to_y) in dp.$RESULT", 30000,
+        tool("phone.swipe", "Swipe by direction or from (from_x, from_y) to (to_x, to_y) in dp. Optional via_x/via_y curves the stroke.$RESULT", 30000,
             optional = {
                 param("direction", "string", "Scroll/swipe direction: down, up, left, right.")
                 param("from_x", "number", "Start x in dp.")
                 param("from_y", "number", "Start y in dp.")
                 param("to_x", "number", "End x in dp.")
                 param("to_y", "number", "End y in dp.")
+                param("via_x", "number", "Optional curve control point x in dp.")
+                param("via_y", "number", "Optional curve control point y in dp.")
                 param("speed", "integer", "Gesture speed 1..40 (default 12).")
             })
+        tool("phone.pinch", "Two-finger pinch/zoom gesture centered at (x, y) in dp. scale > 1 zooms in, < 1 zooms out.$RESULT", 30000,
+            required = { param("scale", "number", "Zoom scale (0.25..4.0).") },
+            optional = {
+                param("x", "number", "Center x in dp (default screen center).")
+                param("y", "number", "Center y in dp (default screen center).")
+                param("duration_ms", "integer", "Gesture duration in ms (100..2000, default 360).")
+            })
+        tool("phone.notifications", "Read sanitized notifications from owner-allowlisted apps only (in-memory; OTP/password text redacted).", 15000,
+            optional = { param("limit", "integer", "Max items to return (1..50, default 20).") })
         tool("phone.open", "Open an installed app by its launcher name or package name.$RESULT", 45000,
             required = {
                 param("name", "string",
@@ -82,10 +93,10 @@ object GadgetTools {
         tool("phone.home", "Go to the Home screen.$RESULT", 30000)
         tool("phone.back", "Press Android Back.$RESULT", 20000)
         tool("phone.run",
-            "Start with ADVPILOT 1, then up to 16 steps, then END. Separate by newlines or semicolons. HOME, OPEN name, TAP exact " +
-                "text label only, SEE label, BACK, SCROLL UP or DOWN, WAIT 0.2-5, TYPE text, ENTER. Use | for alternate names or " +
-                "labels. Verify the last action with SEE. Returns final screen texts and settled.", 120000,
-            required = { param("plan", "string", "ADVPILOT 1 plan text.") })
+            "Start with ADVPILOT 1 (up to 16 steps) or ADVPILOT 2 (up to 64 steps; adds TAPXY x,y, LONGTAP x,y,ms, WAITFOR label), then END. " +
+                "Separate by newlines or semicolons. HOME, OPEN name, TAP exact text label only, SEE label, BACK, SCROLL UP or DOWN, WAIT 0.2-5, TYPE text, ENTER. " +
+                "Use | for alternate names or labels. Verify the last action with SEE. Returns final screen texts and settled.", 120000,
+            required = { param("plan", "string", "ADVPILOT 1 or 2 plan text.") })
         tool("device.health",
             "Report Muse in Hand status: device name/model, Android version, battery/charging, screen on/locked state, foreground app, " +
                 "storage free/total, Wi-Fi (and optional SSID if permitted), accessibility, pause/read-only/blocked-app state, " +

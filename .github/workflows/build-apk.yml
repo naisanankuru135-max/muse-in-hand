@@ -43,18 +43,40 @@ jobs:
       - name: Run unit tests
         run: ./gradlew :core:test :app:testDebugUnitTest --no-daemon
 
+      - name: Prepare fixed signing keystore (if configured in Secrets)
+        if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "${RUNNER_TEMP}/museinhand-signing.jks"
+            echo "SIGNING_KEYSTORE_PATH=${RUNNER_TEMP}/museinhand-signing.jks" >> "$GITHUB_ENV"
+            echo "Using fixed signing keystore from GitHub Secrets."
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret set; falling back to runner debug keystore."
+          fi
+
       - name: Build Debug APK
         if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Copy APK with clean name
+      - name: Copy APK with versioned name
         if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
-        run: cp app/build/outputs/apk/debug/app-debug.apk MuseInHand-debug.apk
+        run: |
+          VERSION_NAME=$(grep -m1 'versionName =' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          OUT_NAME="MuseInHand-${VERSION_NAME}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$OUT_NAME"
+          echo "APK_OUT_NAME=$OUT_NAME" >> "$GITHUB_ENV"
+          sha256sum "$OUT_NAME"
 
       - name: Upload Muse in Hand APK Artifact
         if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
         uses: actions/upload-artifact@v4
         with:
-          name: MuseInHand-debug-apk
-          path: MuseInHand-debug.apk
+          name: ${{ env.APK_OUT_NAME }}
+          path: ${{ env.APK_OUT_NAME }}
           retention-days: 30

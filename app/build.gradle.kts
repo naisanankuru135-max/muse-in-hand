@@ -12,16 +12,45 @@ android {
         // 26: notification channels, startForegroundService and continued gestures (UPSTREAM-DESIGN.md "SDK levels").
         minSdk = 26
         targetSdk = 36
-        versionCode = 10204
-        versionName = "0.1.2-ogawa.4"
+        versionCode = 10205
+        versionName = "0.1.2-ogawa.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val fixedKeystorePath = System.getenv("SIGNING_KEYSTORE_PATH")
+    val fixedStorePassword = System.getenv("SIGNING_STORE_PASSWORD")
+    val fixedKeyAlias = System.getenv("SIGNING_KEY_ALIAS")
+    val fixedKeyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+    val hasFixedKeystore = !fixedKeystorePath.isNullOrBlank() &&
+        !fixedStorePassword.isNullOrBlank() &&
+        !fixedKeyAlias.isNullOrBlank() &&
+        !fixedKeyPassword.isNullOrBlank() &&
+        file(fixedKeystorePath).exists()
+
+    signingConfigs {
+        if (hasFixedKeystore) {
+            create("ogawaFixed") {
+                storeFile = file(fixedKeystorePath!!)
+                storePassword = fixedStorePassword
+                keyAlias = fixedKeyAlias
+                keyPassword = fixedKeyPassword
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (hasFixedKeystore) {
+                signingConfig = signingConfigs.getByName("ogawaFixed")
+            }
+        }
         release {
             isMinifyEnabled = true
             vcsInfo.include = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (hasFixedKeystore) {
+                signingConfig = signingConfigs.getByName("ogawaFixed")
+            }
         }
     }
 

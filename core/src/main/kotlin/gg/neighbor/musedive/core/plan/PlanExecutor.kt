@@ -78,7 +78,10 @@ class PlanExecutor(
             Step.Home -> home()
             is Step.Open -> open(step.names)
             is Step.Tap -> tap(step.labels)
+            is Step.TapXY -> tapXY(step.x, step.y, TapKind.Single)
+            is Step.LongTap -> tapXY(step.x, step.y, TapKind.Long(step.ms.coerceIn(100, 2000)))
             is Step.See -> see(step.labels)
+            is Step.WaitFor -> waitForLabel(step.labels, step.timeoutSec)
             Step.Back -> stroke { phone.global(GlobalAction.BACK) }
             is Step.Scroll -> stroke { scroll(step.direction) }
             is Step.Wait -> clock.sleep(minOf((step.seconds * 1000).toLong(), remaining()))
@@ -129,6 +132,25 @@ class PlanExecutor(
         val before = baseline
         waitFor(minOf(tuning.seeMs, remaining())) { snap ->
             ScreenText.exactMatches(snap.items, labels).isNotEmpty() && (before == null || TreeSignature.of(snap) != before)
+        } ?: throw Stop(Reason.NOT_SEEN)
+        confirmed()
+    }
+
+    private suspend fun tapXY(x: Double, y: Double, kind: TapKind) {
+        val snap = snapshot() ?: throw Stop(Reason.INPUT_FAILED)
+        val goal = SwipeGeometry.clamp(gg.neighbor.musedive.core.command.Point(x, y), snap.width, snap.height)
+        baseline = TreeSignature.of(snap)
+        val start = clock.nowMs()
+        phone.tap(goal.x, goal.y, kind, null) ?: throw Stop(Reason.INPUT_FAILED)
+        Settle.waitForQuiet(phone, clock, start)
+        unchecked = true
+    }
+
+    private suspend fun waitForLabel(labels: List<String>, timeoutSec: Double) {
+        val ms = (timeoutSec.coerceIn(0.5, 30.0) * 1000).toLong()
+        waitFor(minOf(ms, remaining())) { snap ->
+            ScreenText.matches(snap.items, labels.first()).isNotEmpty() ||
+                labels.drop(1).any { ScreenText.matches(snap.items, it).isNotEmpty() }
         } ?: throw Stop(Reason.NOT_SEEN)
         confirmed()
     }

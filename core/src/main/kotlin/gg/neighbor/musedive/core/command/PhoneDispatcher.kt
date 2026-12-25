@@ -255,6 +255,8 @@ class PhoneDispatcher(
         "phone.type" -> typing.run(p)
         "phone.key" -> actions.key(p)
         "phone.swipe" -> actions.swipe(p)
+        "phone.pinch" -> actions.pinch(p)
+        "phone.notifications" -> actions.notifications(p)
         "phone.back" -> actions.back()
         "phone.home" -> actions.home()
         "phone.open" -> actions.open(p)
@@ -294,6 +296,6 @@ class PhoneDispatcher(
         const val SCREEN_OFF = "screen is off (wake-screen is disabled in settings)"
         const val COMMAND_TIMEOUT_MS = 30_000L
         const val RUN_TIMEOUT_MS = 115_000L
-        val READ_ONLY_ALLOWED = setOf("phone.screen", "camera.capture")
+        val READ_ONLY_ALLOWED = setOf("phone.screen", "camera.capture", "phone.notifications")
     }
 }

@@ -30,7 +30,8 @@ object PlanText {
 
     private const val HEADER_WORD = "advpilot"
     private const val END_WORD = "end"
-    private const val VERSION = "1"
+    private const val VERSION_1 = "1"
+    private const val VERSION_2 = "2"
     private const val CODE_FENCE = "```"
     private const val ALTERNATIVE_BAR = '|'
     private const val MAX_ALTERNATIVES = 4
@@ -40,7 +41,7 @@ object PlanText {
     private val LINE_BREAKS = setOf('\n', '\r', ';')
     private val STEP_NUMBER_MARKS = setOf('.', ')', ':')
 
-    private enum class Verb { HOME, OPEN, TAP, SEE, BACK, SCROLL, WAIT, TYPE, ENTER }
+    private enum class Verb { HOME, OPEN, TAP, TAPXY, LONGTAP, SEE, WAITFOR, BACK, SCROLL, WAIT, TYPE, ENTER }
 
     private class Line(val number: Int, text: String) {
         val word: String
@@ -59,7 +60,11 @@ object PlanText {
         val lines = planLines(text)
         val header = lines.firstOrNull() ?: throw ParseError(0, Reason.EMPTY)
         if (header.word != HEADER_WORD) throw header.error(Reason.MISSING_HEADER)
-        if (header.argument != VERSION) throw header.error(Reason.UNSUPPORTED_VERSION)
+        val version = when (header.argument) {
+            VERSION_1 -> 1
+            VERSION_2 -> 2
+            else -> throw header.error(Reason.UNSUPPORTED_VERSION)
+        }
         val steps = mutableListOf<Step>()
         var ended = false
         for (line in lines.drop(1)) {
@@ -68,13 +73,14 @@ object PlanText {
                 if (line.argument.isNotEmpty()) throw line.error(Reason.UNEXPECTED_ARGUMENT)
                 ended = true
             } else {
-                steps += step(line)
+                steps += step(line, version)
             }
         }
         if (!ended) throw ParseError(0, Reason.MISSING_END)
         if (steps.isEmpty()) throw ParseError(0, Reason.EMPTY)
-        if (steps.size > PilotPlan.MAX_STEPS) throw ParseError(0, Reason.TOO_MANY_STEPS)
-        return PilotPlan(steps)
+        val limit = if (version >= 2) PilotPlan.MAX_STEPS_V2 else PilotPlan.MAX_STEPS
+        if (steps.size > limit) throw ParseError(0, Reason.TOO_MANY_STEPS)
+        return PilotPlan(steps, version = version)
     }
 
     fun render(plan: PilotPlan): String = canonicalLines(plan).joinToString("\n")
@@ -101,19 +107,45 @@ object PlanText {
     /** Keywords are plain ASCII: Unicode case mapping would let look-alikes through (KELVIN SIGN lower-cases to "k"). */
     private fun keyword(word: String): String = if (word.all { it.code < 0x80 }) word.lowercase() else word
 
-    private fun step(line: Line): Step {
+    private fun step(line: Line, version: Int): Step {
         val verb = Verb.entries.firstOrNull { it.name.lowercase() == line.word } ?: throw line.error(Reason.UNKNOWN_VERB)
+        if (version < 2 && (verb == Verb.TAPXY || verb == Verb.LONGTAP || verb == Verb.WAITFOR)) {
+            throw line.error(Reason.UNKNOWN_VERB)
+        }
         return when (verb) {
             Verb.HOME -> withoutArgument(Step.Home, line)
             Verb.BACK -> withoutArgument(Step.Back, line)
             Verb.ENTER -> withoutArgument(Step.Enter, line)
             Verb.OPEN -> Step.Open(alternatives(line))
             Verb.TAP -> Step.Tap(alternatives(line))
+            Verb.TAPXY -> tapXY(line)
+            Verb.LONGTAP -> longTap(line)
             Verb.SEE -> Step.See(alternatives(line))
+            Verb.WAITFOR -> Step.WaitFor(alternatives(line))
             Verb.SCROLL -> Step.Scroll(direction(line))
             Verb.WAIT -> Step.Wait(seconds(line))
             Verb.TYPE -> Step.Type(typedText(line))
         }
+    }
+
+    private fun tapXY(line: Line): Step.TapXY {
+        val parts = line.argument.split(',').map { trimmed(it) }
+        if (parts.size != 2) throw line.error(Reason.BAD_NUMBER)
+        val x = parts[0].takeIf(::isPlainDecimal)?.toDoubleOrNull() ?: throw line.error(Reason.BAD_NUMBER)
+        val y = parts[1].takeIf(::isPlainDecimal)?.toDoubleOrNull() ?: throw line.error(Reason.BAD_NUMBER)
+        return Step.TapXY(x, y)
+    }
+
+    private fun longTap(line: Line): Step.LongTap {
+        val parts = line.argument.split(',').map { trimmed(it) }
+        if (parts.size !in 2..3) throw line.error(Reason.BAD_NUMBER)
+        val x = parts[0].takeIf(::isPlainDecimal)?.toDoubleOrNull() ?: throw line.error(Reason.BAD_NUMBER)
+        val y = parts[1].takeIf(::isPlainDecimal)?.toDoubleOrNull() ?: throw line.error(Reason.BAD_NUMBER)
+        val ms = if (parts.size == 3) {
+            parts[2].takeIf { p -> p.isNotEmpty() && p.all(::isAsciiDigit) }?.toIntOrNull()?.coerceIn(100, 2000)
+                ?: throw line.error(Reason.BAD_NUMBER)
+        } else 600
+        return Step.LongTap(x, y, ms)
     }
 
     private fun withoutArgument(step: Step, line: Line): Step {
@@ -166,13 +198,16 @@ object PlanText {
     }
 
     private fun canonicalLines(plan: PilotPlan): List<String> =
-        listOf("${HEADER_WORD.uppercase()} $VERSION") + plan.steps.map(::canonicalLine) + END_WORD.uppercase()
+        listOf("${HEADER_WORD.uppercase()} ${plan.version}") + plan.steps.map(::canonicalLine) + END_WORD.uppercase()
 
     private fun canonicalLine(step: Step): String = when (step) {
         Step.Home -> written(Verb.HOME)
         is Step.Open -> written(Verb.OPEN, listed(step.names))
         is Step.Tap -> written(Verb.TAP, listed(step.labels))
+        is Step.TapXY -> written(Verb.TAPXY, "${decimal(step.x)},${decimal(step.y)}")
+        is Step.LongTap -> written(Verb.LONGTAP, "${decimal(step.x)},${decimal(step.y)},${step.ms}")
         is Step.See -> written(Verb.SEE, listed(step.labels))
+        is Step.WaitFor -> written(Verb.WAITFOR, listed(step.labels))
         Step.Back -> written(Verb.BACK)
         is Step.Scroll -> written(Verb.SCROLL, step.direction.name)
         is Step.Wait -> written(Verb.WAIT, decimal(step.seconds))

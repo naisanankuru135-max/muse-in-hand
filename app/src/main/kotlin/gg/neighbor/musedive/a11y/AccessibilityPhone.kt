@@ -95,6 +95,26 @@ class AccessibilityPhone(context: Context) : PhoneActions {
         return GestureDriver(s, display).swipe(fromX, fromY, toX, toY, durationMs)
     }
 
+    override suspend fun swipeCurve(points: List<Point>, durationMs: Long): Boolean {
+        val s = service ?: return false
+        return GestureDriver(s, display).swipeCurve(points, durationMs)
+    }
+
+    override suspend fun pinch(
+        s1From: Point,
+        s1To: Point,
+        s2From: Point,
+        s2To: Point,
+        durationMs: Long,
+    ): Boolean {
+        val s = service ?: return false
+        return GestureDriver(s, display).pinch(s1From, s1To, s2From, s2To, durationMs)
+    }
+
+    override fun notifications(limit: Int) = gg.neighbor.musedive.notify.MuseNotificationListener.snapshot(app, limit)
+    override fun notificationListenerEnabled() = gg.neighbor.musedive.notify.MuseNotificationListener.isEnabled(app)
+    override fun notificationAllowCount() = app.museDive.prefs.notificationAllowPackages.value.size
+
     override suspend fun global(action: GlobalAction): Boolean = service?.performGlobalAction(GlobalKeys.id(action) ?: return false) == true
 
     override suspend fun scroll(forward: Boolean): Boolean = withContext(Dispatchers.Default) {

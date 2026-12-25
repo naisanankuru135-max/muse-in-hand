@@ -46,10 +46,13 @@ import gg.neighbor.musedive.AppStatus
 import gg.neighbor.musedive.BuildConfig
 import gg.neighbor.musedive.R
 import gg.neighbor.musedive.core.DeviceColor
+import gg.neighbor.musedive.core.avatar.JollyOutfit
 import gg.neighbor.musedive.core.command.SecurityLevel
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
+import gg.neighbor.musedive.notify.MuseNotificationListener
 import gg.neighbor.musedive.talk.TalkTileService
+import gg.neighbor.musedive.widget.JollyWidgetProvider
 import gg.neighbor.musedive.ui.theme.FlatDangerButton
 import gg.neighbor.musedive.ui.theme.FlatDivider
 import gg.neighbor.musedive.ui.theme.FlatNavRow
@@ -83,6 +86,9 @@ fun DetailsScreen(
     val link by app.status.link.collectAsState()
     val running by MuseLinkService.running.collectAsState()
     val avatarOn by app.prefs.showAvatar.collectAsState()
+    val use3dJolly by app.prefs.use3dJolly.collectAsState()
+    val jollyOutfit by app.prefs.jollyOutfit.collectAsState()
+    val notifyAllowed by app.prefs.notificationAllowPackages.collectAsState()
     val wifiSsidEnabled by app.prefs.wifiSsidEnabled.collectAsState()
     val retentionDays by app.prefs.auditRetentionDays.collectAsState()
     val auditEntries by app.auditLog.entries.collectAsState()
@@ -279,7 +285,18 @@ fun DetailsScreen(
             checked = policy.paused,
             onCheckedChange = { on ->
                 app.prefs.setPaused(on)
+                JollyWidgetProvider.updateAll(context)
                 if (on) app.approvals.cancelAll()
+            },
+        )
+        FlatDivider()
+        val notifyEnabled = remember { MuseNotificationListener.isEnabled(context) }
+        FlatNavRow(
+            title = "通知の読み取り設定",
+            value = if (notifyEnabled) "有効（許可${notifyAllowed.size}件）" else "未許可",
+            subtitle = "許可したアプリの通知だけ要約します（認証コード等は伏せます）",
+            onClick = {
+                runCatching { context.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
             },
         )
 
@@ -346,10 +363,44 @@ fun DetailsScreen(
         FlatSectionHeading("画面と音")
         FlatToggleRow(
             title = "フローティングアバターを表示",
-            subtitle = "画面の端に小さなアバターを表示します",
+            subtitle = "タップで Muse 本体アプリを開きます（未導入時は Muse in Hand）",
             checked = avatarOn,
             onCheckedChange = app.prefs::setAvatar,
         )
+        FlatDivider()
+        FlatToggleRow(
+            title = "3D ジョリーを使う",
+            subtitle = "オフにするとクラシックのドット絵表示へ切り替えます",
+            checked = use3dJolly,
+            onCheckedChange = app.prefs::setUse3dJolly,
+        )
+        FlatDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = Space.m),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            Text("お着替え", style = MuseType.body, color = palette.ink, modifier = Modifier.weight(1f))
+            for ((outfit, label) in listOf(
+                JollyOutfit.AUTO to "自動",
+                JollyOutfit.NONE to "素体",
+                JollyOutfit.BEANIE to "ニット帽",
+                JollyOutfit.RAINCOAT to "雨合羽",
+                JollyOutfit.NIGHTCAP to "夜帽",
+            )) {
+                val selected = jollyOutfit == outfit
+                Text(
+                    label,
+                    style = MuseType.small.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+                    color = if (selected) palette.deviceBlue else palette.ink2,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) palette.surface else palette.paper)
+                        .clickable { app.prefs.setJollyOutfit(outfit) }
+                        .padding(horizontal = Space.s, vertical = Space.xs),
+                )
+            }
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             FlatDivider()
             FlatNavRow(

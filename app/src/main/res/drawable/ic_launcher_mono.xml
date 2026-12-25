@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Chunky rounded Jolly silhouette for Android themed monochrome icons -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M54,28c14,0 24,10 26,24c2,12 -3,22 -12,26l0,6c0,3 -3,5 -6,5s-6,-2 -6,-5l0,-3l-4,0l0,3c0,3 -3,5 -6,5s-6,-2 -6,-5l0,-6c-9,-4 -14,-14 -12,-26c2,-14 12,-24 26,-24z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M43,45a3,3 0,1 0,0.01 0z M65,45a3,3 0,1 0,0.01 0z" />
+</vector>

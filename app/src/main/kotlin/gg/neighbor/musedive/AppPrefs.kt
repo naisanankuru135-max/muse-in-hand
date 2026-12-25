@@ -69,6 +69,36 @@ class AppPrefs(context: Context) {
         resident.value = value
     }
 
+    private val _use3dJolly = MutableStateFlow(prefs.getBoolean(USE_3D_JOLLY, true))
+    val use3dJolly: StateFlow<Boolean> = _use3dJolly.asStateFlow()
+
+    fun setUse3dJolly(enabled: Boolean) {
+        prefs.edit().putBoolean(USE_3D_JOLLY, enabled).apply()
+        _use3dJolly.value = enabled
+    }
+
+    private val _jollyOutfit = MutableStateFlow(
+        gg.neighbor.musedive.core.avatar.JollyOutfit.entries.firstOrNull {
+            it.wire == prefs.getString(JOLLY_OUTFIT, gg.neighbor.musedive.core.avatar.JollyOutfit.AUTO.wire)
+        } ?: gg.neighbor.musedive.core.avatar.JollyOutfit.AUTO,
+    )
+    val jollyOutfit: StateFlow<gg.neighbor.musedive.core.avatar.JollyOutfit> = _jollyOutfit.asStateFlow()
+
+    fun setJollyOutfit(outfit: gg.neighbor.musedive.core.avatar.JollyOutfit) {
+        prefs.edit().putString(JOLLY_OUTFIT, outfit.wire).apply()
+        _jollyOutfit.value = outfit
+    }
+
+    private val _notificationAllowPackages = MutableStateFlow(
+        prefs.getStringSet(NOTIFY_ALLOW_PACKAGES, emptySet()).orEmpty().toSet(),
+    )
+    val notificationAllowPackages: StateFlow<Set<String>> = _notificationAllowPackages.asStateFlow()
+
+    fun setNotificationAllowPackages(packages: Set<String>) {
+        prefs.edit().putStringSet(NOTIFY_ALLOW_PACKAGES, packages).apply()
+        _notificationAllowPackages.value = packages
+    }
+
     init {
         migrateIfNeeded()
     }
@@ -233,5 +263,8 @@ class AppPrefs(context: Context) {
         private const val SHOULD_RUN = "should_run"
         private const val PREFS_SCHEMA_VERSION_KEY = "prefs_schema_version"
         private const val PREFS_SCHEMA_VERSION = 1
+        private const val USE_3D_JOLLY = "use_3d_jolly"
+        private const val JOLLY_OUTFIT = "jolly_outfit"
+        private const val NOTIFY_ALLOW_PACKAGES = "notification_allow_packages"
     }
 }

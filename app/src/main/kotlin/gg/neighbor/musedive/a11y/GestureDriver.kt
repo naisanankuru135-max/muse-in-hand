@@ -59,6 +59,37 @@ class GestureDriver(
         }
     }
 
+    suspend fun swipeCurve(points: List<gg.neighbor.musedive.core.command.Point>, durationMs: Long): Boolean {
+        if (points.size < 2) return false
+        val path = Path().apply {
+            moveTo(display.toPx(points.first().x), display.toPx(points.first().y))
+            for (pt in points.drop(1)) {
+                lineTo(display.toPx(pt.x), display.toPx(pt.y))
+            }
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceAtLeast(1))
+        val fx = display.toPx(points.first().x)
+        val fy = display.toPx(points.first().y)
+        val tx = display.toPx(points.last().x)
+        val ty = display.toPx(points.last().y)
+        return dispatch(GestureDescription.Builder().addStroke(stroke).build()) {
+            cursor?.swipe(fx, fy, tx, ty, durationMs)
+        }
+    }
+
+    suspend fun pinch(
+        s1From: gg.neighbor.musedive.core.command.Point,
+        s1To: gg.neighbor.musedive.core.command.Point,
+        s2From: gg.neighbor.musedive.core.command.Point,
+        s2To: gg.neighbor.musedive.core.command.Point,
+        durationMs: Long,
+    ): Boolean {
+        val dur = durationMs.coerceIn(100, 2000)
+        val g1 = stroke(display.toPx(s1From.x), display.toPx(s1From.y), display.toPx(s1To.x), display.toPx(s1To.y), 0, dur)
+        val g2 = stroke(display.toPx(s2From.x), display.toPx(s2From.y), display.toPx(s2To.x), display.toPx(s2To.y), 0, dur)
+        return dispatch(GestureDescription.Builder().addStroke(g1).addStroke(g2).build()) {}
+    }
+
     private fun stroke(x1: Float, y1: Float, x2: Float, y2: Float, start: Long, duration: Long): GestureDescription.StrokeDescription {
         val path = Path().apply {
             moveTo(x1, y1)
