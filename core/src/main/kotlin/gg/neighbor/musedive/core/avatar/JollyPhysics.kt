@@ -148,7 +148,7 @@ class JollyPhysics(
                 pendingOutfit = null
             }
             val hop = -sin(prog * PI).toFloat() * spriteSize * 0.24f
-            val spin = abs(cos(prog * PI * 2f)).coerceAtLeast(0.18f)
+            val spin = abs(cos(prog.toDouble() * PI * 2.0)).toFloat().coerceAtLeast(0.18f)
             if (dressTimer <= 0f) {
                 y = supportY()
                 pickNextBehavior(hourOfDay)
