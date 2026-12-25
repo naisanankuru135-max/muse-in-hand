@@ -37,6 +37,25 @@ enum class JollyOutfit(val wire: String) {
     SUNGLASSES("cool"),
 }
 
+/** User-selectable activity level for Jolly (A-03). */
+enum class JollyLiveliness(
+    val wire: String,
+    val label: String,
+    val walkSpeedMul: Float,
+    val jumpCooldownScale: Float,
+    val walkBoost: Float,
+) {
+    CALM("calm", "控えめ", 0.78f, 1.45f, -0.05f),
+    NORMAL("normal", "標準", 1.00f, 1.00f, 0.0f),
+    LIVELY("lively", "活発", 1.28f, 0.70f, 0.12f),
+    ;
+
+    companion object {
+        fun fromWire(wire: String?): JollyLiveliness =
+            entries.firstOrNull { it.wire == wire } ?: NORMAL
+    }
+}
+
 /** A walkable rim in screen px (top edge of a rounded app icon frame, widget, dock, or floor). */
 data class Platform(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val width: Float get() = right - left
@@ -58,4 +77,6 @@ data class JollyFrame(
     val showSparkle: Boolean,
     val showDressBurst: Boolean,
     val spinScaleX: Float,
+    val showHeart: Boolean = false,
+    val tiltDeg: Float = 0f,
 )

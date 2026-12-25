@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,10 +43,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import gg.neighbor.musedive.AppPrefs
 import gg.neighbor.musedive.AppStatus
 import gg.neighbor.musedive.BuildConfig
 import gg.neighbor.musedive.R
 import gg.neighbor.musedive.core.DeviceColor
+import gg.neighbor.musedive.core.avatar.JollyLiveliness
 import gg.neighbor.musedive.core.avatar.JollyOutfit
 import gg.neighbor.musedive.core.command.SecurityLevel
 import gg.neighbor.musedive.link.MuseLinkService
@@ -88,6 +91,8 @@ fun DetailsScreen(
     val avatarOn by app.prefs.showAvatar.collectAsState()
     val use3dJolly by app.prefs.use3dJolly.collectAsState()
     val jollyOutfit by app.prefs.jollyOutfit.collectAsState()
+    val jollySizeDp by app.prefs.jollySizeDp.collectAsState()
+    val jollyLiveliness by app.prefs.jollyLiveliness.collectAsState()
     val notifyAllowed by app.prefs.notificationAllowPackages.collectAsState()
     val wifiSsidEnabled by app.prefs.wifiSsidEnabled.collectAsState()
     val retentionDays by app.prefs.auditRetentionDays.collectAsState()
@@ -399,6 +404,41 @@ fun DetailsScreen(
                         .background(if (selected) palette.surface else palette.paper)
                         .clickable { app.prefs.setJollyOutfit(outfit) }
                         .padding(horizontal = Space.s, vertical = Space.xs),
+                )
+            }
+        }
+        FlatDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = Space.m),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("ジョリーの大きさ", style = MuseType.body, color = palette.ink, modifier = Modifier.weight(1f))
+            Text("${jollySizeDp}dp", style = MuseType.small.copy(fontWeight = FontWeight.Bold), color = palette.deviceBlue)
+        }
+        Slider(
+            value = jollySizeDp.toFloat(),
+            onValueChange = { app.prefs.setJollySizeDp(it.toInt()) },
+            valueRange = AppPrefs.MIN_JOLLY_SIZE_DP.toFloat()..AppPrefs.MAX_JOLLY_SIZE_DP.toFloat(),
+            modifier = Modifier.fillMaxWidth().padding(bottom = Space.xs),
+        )
+        FlatDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = Space.m),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            Text("元気さ", style = MuseType.body, color = palette.ink, modifier = Modifier.weight(1f))
+            for (level in JollyLiveliness.entries) {
+                val selected = jollyLiveliness == level
+                Text(
+                    level.label,
+                    style = MuseType.small.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+                    color = if (selected) palette.deviceBlue else palette.ink2,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) palette.surface else palette.paper)
+                        .clickable { app.prefs.setJollyLiveliness(level) }
+                        .padding(horizontal = Space.m, vertical = Space.s),
                 )
             }
         }

@@ -5,10 +5,12 @@ package gg.neighbor.musedive.a11y
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import gg.neighbor.musedive.core.avatar.JollyBehavior
+import gg.neighbor.musedive.core.avatar.JollyOutfit
 import gg.neighbor.musedive.core.avatar.JollyState
 import org.json.JSONArray
 
-/** Loads Blender-rendered transparent 3D Jolly WebP/PNG animation frames from `assets/jolly/`. */
+/** Loads Option-A chroma-matted plush Jolly WebP/PNG animation frames from `assets/jolly/` (B-15). */
 internal class JollySpriteStore(private val context: Context) {
     data class Clip(val frames: List<Bitmap>, val fps: Int, val loop: Boolean)
 
@@ -55,21 +57,9 @@ internal class JollySpriteStore(private val context: Context) {
         return clip.frames[if (clip.loop) ((idx % n) + n) % n else idx.coerceIn(0, n - 1)]
     }
 
-    private fun resolveClip(state: JollyState, worn: gg.neighbor.musedive.core.avatar.JollyOutfit): Clip? {
-        if (worn != gg.neighbor.musedive.core.avatar.JollyOutfit.NONE && worn != gg.neighbor.musedive.core.avatar.JollyOutfit.AUTO) {
-            val prefix = worn.wire
-            // Prefer outfit-specific action clip (e.g. beanie_walk, raincoat_happy, cool_walk)
-            if (state == JollyState.WALK || state == JollyState.ROLL) {
-                clips["${prefix}_walk"]?.let { return it }
-            }
-            if (state == JollyState.HAPPY || state == JollyState.JUMP_UP || state == JollyState.DANCE) {
-                clips["${prefix}_happy"]?.let { return it }
-            }
-            if (state == JollyState.IDLE || state == JollyState.LAND || state == JollyState.SIT || state == JollyState.SLEEP || state == JollyState.YAWN || state == JollyState.WAVE) {
-                clips[prefix]?.let { return it }
-            }
-        }
-        return clips[state.wire] ?: clips[JollyState.IDLE.wire]
+    private fun resolveClip(state: JollyState, worn: JollyOutfit): Clip? {
+        val key = JollyBehavior.resolveClipKey(state, worn, clips.keys)
+        return clips[key] ?: clips[JollyState.IDLE.wire]
     }
 
     fun previewBitmap(state: JollyState): Bitmap? =

@@ -50,8 +50,8 @@
   },
   {
     "name": "happy",
-    "count": 2,
-    "fps": 6,
+    "count": 1,
+    "fps": 5,
     "loop": true,
     "ext": "webp"
   },
@@ -64,14 +64,14 @@
   },
   {
     "name": "cool_walk",
-    "count": 2,
+    "count": 1,
     "fps": 5,
     "loop": true,
     "ext": "webp"
   },
   {
     "name": "cool_happy",
-    "count": 2,
+    "count": 1,
     "fps": 5,
     "loop": true,
     "ext": "webp"
@@ -92,14 +92,14 @@
   },
   {
     "name": "nightcap",
-    "count": 2,
-    "fps": 1,
+    "count": 1,
+    "fps": 2,
     "loop": true,
     "ext": "webp"
   },
   {
     "name": "nightcap_walk",
-    "count": 2,
+    "count": 1,
     "fps": 4,
     "loop": true,
     "ext": "webp"
@@ -112,6 +112,13 @@
     "ext": "webp"
   },
   {
+    "name": "nightcap_sleep",
+    "count": 1,
+    "fps": 2,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
     "name": "error",
     "count": 1,
     "fps": 2,
@@ -120,7 +127,7 @@
   },
   {
     "name": "drag",
-    "count": 2,
+    "count": 1,
     "fps": 5,
     "loop": true,
     "ext": "webp"
@@ -155,7 +162,7 @@
   },
   {
     "name": "raincoat_walk",
-    "count": 2,
+    "count": 1,
     "fps": 4,
     "loop": true,
     "ext": "webp"
@@ -169,22 +176,22 @@
   },
   {
     "name": "twirl",
-    "count": 2,
-    "fps": 8,
+    "count": 1,
+    "fps": 2,
     "loop": true,
     "ext": "webp"
   },
   {
     "name": "wave",
-    "count": 2,
-    "fps": 4,
+    "count": 1,
+    "fps": 2,
     "loop": true,
     "ext": "webp"
   },
   {
     "name": "dance",
-    "count": 4,
-    "fps": 6,
+    "count": 1,
+    "fps": 4,
     "loop": true,
     "ext": "webp"
   },
@@ -197,22 +204,22 @@
   },
   {
     "name": "trip",
-    "count": 2,
-    "fps": 4,
+    "count": 1,
+    "fps": 2,
     "loop": true,
     "ext": "webp"
   },
   {
     "name": "yawn",
-    "count": 2,
+    "count": 1,
     "fps": 2,
     "loop": true,
     "ext": "webp"
   },
   {
     "name": "shy_happy",
-    "count": 2,
-    "fps": 3,
+    "count": 1,
+    "fps": 2,
     "loop": true,
     "ext": "webp"
   }

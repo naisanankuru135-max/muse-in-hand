@@ -89,6 +89,27 @@ class AppPrefs(context: Context) {
         _jollyOutfit.value = outfit
     }
 
+    private val _jollySizeDp = MutableStateFlow(
+        prefs.getInt(JOLLY_SIZE_DP, DEFAULT_JOLLY_SIZE_DP).coerceIn(MIN_JOLLY_SIZE_DP, MAX_JOLLY_SIZE_DP),
+    )
+    val jollySizeDp: StateFlow<Int> = _jollySizeDp.asStateFlow()
+
+    fun setJollySizeDp(sizeDp: Int) {
+        val clamped = sizeDp.coerceIn(MIN_JOLLY_SIZE_DP, MAX_JOLLY_SIZE_DP)
+        prefs.edit().putInt(JOLLY_SIZE_DP, clamped).apply()
+        _jollySizeDp.value = clamped
+    }
+
+    private val _jollyLiveliness = MutableStateFlow(
+        gg.neighbor.musedive.core.avatar.JollyLiveliness.fromWire(prefs.getString(JOLLY_LIVELINESS, null)),
+    )
+    val jollyLiveliness: StateFlow<gg.neighbor.musedive.core.avatar.JollyLiveliness> = _jollyLiveliness.asStateFlow()
+
+    fun setJollyLiveliness(level: gg.neighbor.musedive.core.avatar.JollyLiveliness) {
+        prefs.edit().putString(JOLLY_LIVELINESS, level.wire).apply()
+        _jollyLiveliness.value = level
+    }
+
     private val _notificationAllowPackages = MutableStateFlow(
         prefs.getStringSet(NOTIFY_ALLOW_PACKAGES, emptySet()).orEmpty().toSet(),
     )
@@ -265,6 +286,11 @@ class AppPrefs(context: Context) {
         private const val PREFS_SCHEMA_VERSION = 1
         private const val USE_3D_JOLLY = "use_3d_jolly"
         private const val JOLLY_OUTFIT = "jolly_outfit"
+        private const val JOLLY_SIZE_DP = "jolly_size_dp"
+        private const val JOLLY_LIVELINESS = "jolly_liveliness"
+        const val MIN_JOLLY_SIZE_DP = 64
+        const val MAX_JOLLY_SIZE_DP = 120
+        const val DEFAULT_JOLLY_SIZE_DP = 92
         private const val NOTIFY_ALLOW_PACKAGES = "notification_allow_packages"
     }
 }

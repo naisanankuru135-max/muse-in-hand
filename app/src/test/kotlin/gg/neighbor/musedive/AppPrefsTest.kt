@@ -73,4 +73,23 @@ class AppPrefsTest {
         assertTrue(migrated.policy.value.approval.dangerWords.contains("購入"))
         assertEquals(1, raw.getInt("prefs_schema_version", 0))
     }
+
+    @Test fun jollySizeAndLivelinessClampAndPersist() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = AppPrefs(app)
+        assertEquals(AppPrefs.DEFAULT_JOLLY_SIZE_DP, prefs.jollySizeDp.value)
+        assertEquals(gg.neighbor.musedive.core.avatar.JollyLiveliness.NORMAL, prefs.jollyLiveliness.value)
+
+        prefs.setJollySizeDp(200)
+        prefs.setJollyLiveliness(gg.neighbor.musedive.core.avatar.JollyLiveliness.LIVELY)
+        assertEquals(AppPrefs.MAX_JOLLY_SIZE_DP, prefs.jollySizeDp.value)
+
+        prefs.setJollySizeDp(20)
+        assertEquals(AppPrefs.MIN_JOLLY_SIZE_DP, prefs.jollySizeDp.value)
+
+        prefs.setJollySizeDp(104)
+        val reloaded = AppPrefs(app)
+        assertEquals(104, reloaded.jollySizeDp.value)
+        assertEquals(gg.neighbor.musedive.core.avatar.JollyLiveliness.LIVELY, reloaded.jollyLiveliness.value)
+    }
 }
