@@ -408,7 +408,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
             // Keep feet flush at canvas bottom edge (sprite has 5% bottom pad -> shift down slightly).
             val drawSize = (w * 0.98f).toInt()
             val left = ((w - drawSize) * 0.5f).toInt()
-            val top = (h - drawSize + (drawSize * 0.04f).toInt()).coerceAtLeast(0)
+            val top = (h - drawSize + drawSize * 0.04f).toInt().coerceAtLeast(0)
             dest.set(left, top, left + drawSize, top + drawSize)
             if (peeking) {
                 val px = if (fx < .5f) -width / 3 else width / 6
