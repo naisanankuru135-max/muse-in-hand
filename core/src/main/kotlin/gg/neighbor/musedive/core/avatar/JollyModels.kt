@@ -2,7 +2,7 @@
 
 package gg.neighbor.musedive.core.avatar
 
-/** High-level 3D Jolly animation state. */
+/** High-level Jolly mood/action state (independent of [JollyOutfit]). */
 enum class JollyState(val wire: String) {
     IDLE("idle"),
     WALK("walk"),
@@ -18,20 +18,26 @@ enum class JollyState(val wire: String) {
     ERROR("error"),
     DRAG("drag"),
     PEEK("peek"),
-    BEANIE("beanie"),
-    RAINCOAT("raincoat"),
+    WAVE("wave"),
+    SIT("sit"),
+    TRIP("trip"),
+    DANCE("dance"),
+    YAWN("yawn"),
+    SHY_HAPPY("shy_happy"),
+    DRESS_UP("twirl"),
 }
 
-/** Optional outfit override or auto dress-up mode. */
+/** Persistent wardrobe outfit worn across walking, jumping, and idle actions. */
 enum class JollyOutfit(val wire: String) {
     AUTO("auto"),
     NONE("none"),
     BEANIE("beanie"),
     RAINCOAT("raincoat"),
     NIGHTCAP("nightcap"),
+    SUNGLASSES("cool"),
 }
 
-/** A walkable rectangle in screen px (home-screen icon, widget, dock, or bottom floor). */
+/** A walkable rim in screen px (top edge of a rounded app icon frame, widget, dock, or floor). */
 data class Platform(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val width: Float get() = right - left
     val centerX: Float get() = (left + right) * 0.5f
@@ -45,9 +51,11 @@ data class JollyFrame(
     val scaleY: Float,
     val facingRight: Boolean,
     val state: JollyState,
+    val wornOutfit: JollyOutfit,
     val airborne: Boolean,
-    val shadowY: Float,
     val shadowScale: Float,
     val showZzz: Boolean,
     val showSparkle: Boolean,
+    val showDressBurst: Boolean,
+    val spinScaleX: Float,
 )

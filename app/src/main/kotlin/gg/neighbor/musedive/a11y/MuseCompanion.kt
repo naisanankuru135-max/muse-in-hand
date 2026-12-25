@@ -57,7 +57,9 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     private val launcher = AppLauncher(service)
     private val position = service.getSharedPreferences("avatar_position", Context.MODE_PRIVATE)
     private val sprites = JollySpriteStore(service)
-    private val physics = JollyPhysics(spriteSize = dp(88).toFloat())
+    private val spriteSidePx = dp(74).toFloat()
+    private val viewExtraBottomPx = dp(8).toFloat()
+    private val physics = JollyPhysics(spriteSize = spriteSidePx)
 
     private var fx = position.getFloat("x", 1f)
     private var fy = position.getFloat("y", .23f)
@@ -88,7 +90,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
 
     fun start() {
         val size = display.sizePx()
-        physics.configure(size.x.toFloat(), size.y.toFloat(), dp(96).toFloat())
+        physics.configure(size.x.toFloat(), size.y.toFloat(), dp(92).toFloat(), topInset = dp(72).toFloat())
         screen.value = service.getSystemService(PowerManager::class.java).isInteractive &&
             !service.getSystemService(KeyguardManager::class.java).isKeyguardLocked
         service.registerReceiver(receiver, IntentFilter().apply {
@@ -149,24 +151,31 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     private fun refreshPlatforms() {
         val root = service.rootInActiveWindow ?: return
         val size = display.sizePx()
-        val maxW = size.x * 0.92f
-        val minW = dp(48).toFloat()
+        val maxW = size.x * 0.90f
+        val minW = dp(52).toFloat()
         val found = mutableListOf<Platform>()
         fun walk(node: AccessibilityNodeInfo, budget: IntArray) {
-            if (budget[0]-- <= 0 || found.size >= 24) return
+            if (budget[0]-- <= 0 || found.size >= 28) return
             if (node.isVisibleToUser && (node.isClickable || node.isLongClickable)) {
                 val r = Rect().also(node::getBoundsInScreen)
                 val w = r.width().toFloat()
                 val h = r.height().toFloat()
-                if (w in minW..maxW && h in dp(44).toFloat()..dp(220).toFloat() && r.top > dp(80)) {
-                    found += Platform(r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat())
+                val isAppIcon = node.className?.toString() == "android.widget.TextView" &&
+                    node.isLongClickable && h in dp(60).toFloat()..dp(150).toFloat()
+                val isWidget = !isAppIcon && w >= dp(140) && h in dp(56).toFloat()..dp(260).toFloat()
+                if ((isAppIcon || isWidget) && w in minW..maxW && r.top > dp(90)) {
+                    // Align platform top directly onto the rounded app icon frame rim (zero overlap!).
+                    val rimTop = if (isAppIcon && h >= dp(90)) r.top + dp(8).toFloat() else r.top.toFloat()
+                    val rimLeft = if (isAppIcon) r.left + dp(6).toFloat() else r.left.toFloat()
+                    val rimRight = if (isAppIcon) r.right - dp(6).toFloat() else r.right.toFloat()
+                    found += Platform(rimLeft, rimTop, rimRight, r.bottom.toFloat())
                 }
             }
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let { walk(it, budget) }
             }
         }
-        runCatching { walk(root, intArrayOf(240)) }
+        runCatching { walk(root, intArrayOf(280)) }
         physics.setPlatforms(found, homeScreen = true)
     }
 
@@ -184,14 +193,14 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
         look = MuseLook(if (working) MuseMode.THINKING else MuseMode.IDLE, working)
         contentDescription = service.getString(if (peeking) R.string.avatar_show else R.string.app_name)
         params.flags = flagsBase or if (working) Params.FLAG_NOT_TOUCHABLE else 0
-        val sz = dp(if (peeking) 48 else if (use3dActive) 88 else 84)
+        val sz = dp(if (peeking) 48 else if (use3dActive) 74 else 84)
         params.width = sz
-        params.height = sz + if (use3dActive && !peeking) dp(18) else 0
+        params.height = sz + if (use3dActive && !peeking) dp(8) else 0
         if (use3dActive) {
             val size = display.sizePx()
-            physics.configure(size.x.toFloat(), size.y.toFloat(), dp(96).toFloat())
+            physics.configure(size.x.toFloat(), size.y.toFloat(), dp(92).toFloat(), topInset = dp(72).toFloat())
             params.x = if (peeking) (if (fx < .5f) 0 else size.x - params.width) else physics.x.toInt()
-            params.y = if (peeking) (dp(8) + (fy * (size.y - params.height - dp(112)).coerceAtLeast(1))).toInt() else physics.y.toInt()
+            params.y = if (peeking) (dp(8) + (fy * (size.y - params.height - dp(112)).coerceAtLeast(1))).toInt() else (physics.y - viewExtraBottomPx * 0.5f).toInt()
             if (parent != null) wm.updateViewLayout(this, params)
         } else {
             placeClassic()
@@ -360,42 +369,46 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
             working = isWorking,
             hasError = lastError,
             peeking = peeking,
-            outfit = app.prefs.jollyOutfit.value,
+            outfitMode = app.prefs.jollyOutfit.value,
             hourOfDay = cal.get(Calendar.HOUR_OF_DAY),
             monthOfYear = cal.get(Calendar.MONTH) + 1,
         )
         if (!peeking && parent != null) {
             val nx = frame.x.toInt()
-            val ny = frame.y.toInt()
+            // Place feet bottom directly onto the rounded icon rim line (no icon overlap!).
+            val ny = (frame.y - dp(2)).toInt()
             if (nx != params.x || ny != params.y) {
                 params.x = nx
                 params.y = ny
                 wm.updateViewLayout(this, params)
             }
         }
-        val bm = sprites.frame(frame.state, elapsedSec)
+        val bm = sprites.frame(frame.state, elapsedSec, frame.wornOutfit)
         val w = width.toFloat()
         val h = height.toFloat()
-        // Ground contact shadow
+        // Subtle contact shadow only when perched/grounded (lighter when strolling in air)
         if (!peeking) {
-            val sw = w * 0.56f * frame.shadowScale
-            val sh = dp(8).toFloat() * frame.shadowScale
-            val sy = (h - dp(8)).coerceAtLeast(0f)
+            val alphaMul = if (frame.airborne) 0.45f else 1f
+            shadowPaint.alpha = (44 * alphaMul).toInt()
+            val sw = w * 0.50f * frame.shadowScale
+            val sh = dp(6).toFloat() * frame.shadowScale
+            val sy = (h - dp(4)).coerceAtLeast(0f)
             shadowRect.set((w - sw) * 0.5f, sy - sh * 0.5f, (w + sw) * 0.5f, sy + sh * 0.5f)
             canvas.drawOval(shadowRect, shadowPaint)
         }
         if (bm != null) {
-            val breath = if (frame.state == JollyState.IDLE || frame.state == JollyState.SLEEP) {
+            val breath = if (frame.state == JollyState.IDLE || frame.state == JollyState.SLEEP || frame.state == JollyState.SIT) {
                 JollyPhysics.breathScale(elapsedSec)
             } else 1f
             canvas.save()
             val pivotX = w * 0.5f
-            val pivotY = h - dp(10)
+            val pivotY = h - dp(4)
             val flip = if (!frame.facingRight && (frame.state == JollyState.WALK || frame.state == JollyState.ROLL)) -1f else 1f
-            canvas.scale(frame.scaleX * flip, frame.scaleY * breath, pivotX, pivotY)
-            val drawSize = (w * 0.94f).toInt()
+            canvas.scale(frame.scaleX * frame.spinScaleX * flip, frame.scaleY * breath, pivotX, pivotY)
+            // Keep feet flush at canvas bottom edge (sprite has 5% bottom pad -> shift down slightly).
+            val drawSize = (w * 0.98f).toInt()
             val left = ((w - drawSize) * 0.5f).toInt()
-            val top = (h - dp(12) - drawSize).toInt().coerceAtLeast(0)
+            val top = (h - drawSize + (drawSize * 0.04f).toInt()).coerceAtLeast(0)
             dest.set(left, top, left + drawSize, top + drawSize)
             if (peeking) {
                 val px = if (fx < .5f) -width / 3 else width / 6
@@ -404,19 +417,35 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
             canvas.drawBitmap(bm, null, dest, paint3d)
             canvas.restore()
         }
-        if (frame.showZzz && !peeking) {
-            val drift = ((elapsedSec * 14) % 18).toFloat()
+        if (frame.showDressBurst && !peeking) {
+            val t = elapsedSec * 9.0
+            val cx = w * 0.5f
+            val cy = h * 0.45f
+            val r = w * 0.36f
+            val colors = intArrayOf(Color.rgb(255, 168, 200), Color.rgb(168, 198, 255), Color.rgb(255, 224, 130))
+            for (i in 0 until 6) {
+                val ang = t + i * (Math.PI / 3.0)
+                textPaint.color = colors[i % colors.size]
+                textPaint.alpha = 230
+                textPaint.textSize = dp(12).toFloat()
+                canvas.drawText("✦", cx + (r * kotlin.math.cos(ang)).toFloat(), cy + (r * kotlin.math.sin(ang)).toFloat(), textPaint)
+            }
+        } else if (frame.showZzz && !peeking) {
+            textPaint.color = Color.argb(210, 124, 96, 230)
+            textPaint.textSize = dp(11).toFloat()
+            val drift = ((elapsedSec * 12) % 16).toFloat()
             textPaint.alpha = (220 - drift * 8).toInt().coerceIn(80, 220)
-            canvas.drawText("zZ", w * 0.68f, dp(22) - drift * 0.6f, textPaint)
-        }
-        if (frame.showSparkle && !peeking) {
+            canvas.drawText("zZ", w * 0.68f, dp(18) - drift * 0.6f, textPaint)
+        } else if (frame.showSparkle && !peeking) {
+            textPaint.color = Color.argb(220, 150, 122, 240)
+            textPaint.textSize = dp(12).toFloat()
             textPaint.alpha = (160 + (60 * kotlin.math.sin(elapsedSec * 6)).toInt()).coerceIn(90, 255)
-            canvas.drawText("✦", w * 0.72f, dp(24).toFloat(), textPaint)
+            canvas.drawText("✦", w * 0.72f, dp(18).toFloat(), textPaint)
         }
         if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
             val delay = when (frame.state) {
-                JollyState.SLEEP -> 160L
-                JollyState.IDLE, JollyState.LOUNGE -> 90L
+                JollyState.SLEEP -> 180L
+                JollyState.IDLE, JollyState.LOUNGE, JollyState.SIT -> 90L
                 else -> 33L
             }
             postInvalidateDelayed(delay)

@@ -384,9 +384,10 @@ fun DetailsScreen(
             for ((outfit, label) in listOf(
                 JollyOutfit.AUTO to "自動",
                 JollyOutfit.NONE to "素体",
-                JollyOutfit.BEANIE to "ニット帽",
-                JollyOutfit.RAINCOAT to "雨合羽",
-                JollyOutfit.NIGHTCAP to "夜帽",
+                JollyOutfit.SUNGLASSES to "鏡",
+                JollyOutfit.BEANIE to "帽",
+                JollyOutfit.RAINCOAT to "雨",
+                JollyOutfit.NIGHTCAP to "夜",
             )) {
                 val selected = jollyOutfit == outfit
                 Text(

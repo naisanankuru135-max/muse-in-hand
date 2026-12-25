@@ -47,12 +47,29 @@ internal class JollySpriteStore(private val context: Context) {
         available = clips.containsKey(JollyState.IDLE.wire)
     }
 
-    fun frame(state: JollyState, elapsedSec: Double): Bitmap? {
-        val clip = clips[state.wire] ?: clips[JollyState.IDLE.wire] ?: return null
+    fun frame(state: JollyState, elapsedSec: Double, wornOutfit: gg.neighbor.musedive.core.avatar.JollyOutfit = gg.neighbor.musedive.core.avatar.JollyOutfit.NONE): Bitmap? {
+        val clip = resolveClip(state, wornOutfit) ?: return null
         val n = clip.frames.size
         if (n == 1) return clip.frames[0]
         val idx = (elapsedSec * clip.fps).toInt()
         return clip.frames[if (clip.loop) ((idx % n) + n) % n else idx.coerceIn(0, n - 1)]
+    }
+
+    private fun resolveClip(state: JollyState, worn: gg.neighbor.musedive.core.avatar.JollyOutfit): Clip? {
+        if (worn != gg.neighbor.musedive.core.avatar.JollyOutfit.NONE && worn != gg.neighbor.musedive.core.avatar.JollyOutfit.AUTO) {
+            val prefix = worn.wire
+            // Prefer outfit-specific action clip (e.g. beanie_walk, raincoat_happy, cool_walk)
+            if (state == JollyState.WALK || state == JollyState.ROLL) {
+                clips["${prefix}_walk"]?.let { return it }
+            }
+            if (state == JollyState.HAPPY || state == JollyState.JUMP_UP || state == JollyState.DANCE) {
+                clips["${prefix}_happy"]?.let { return it }
+            }
+            if (state == JollyState.IDLE || state == JollyState.LAND || state == JollyState.SIT || state == JollyState.SLEEP || state == JollyState.YAWN || state == JollyState.WAVE) {
+                clips[prefix]?.let { return it }
+            }
+        }
+        return clips[state.wire] ?: clips[JollyState.IDLE.wire]
     }
 
     fun previewBitmap(state: JollyState): Bitmap? =

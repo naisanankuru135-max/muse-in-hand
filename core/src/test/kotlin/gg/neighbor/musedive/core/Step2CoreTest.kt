@@ -28,9 +28,16 @@ class Step2CoreTest {
         val working = physics.step(0.03f, working = true, hasError = false, peeking = false, JollyOutfit.AUTO, 14, 6)
         assertEquals(JollyState.THINKING, working.state)
 
-        val night = physics.step(0.03f, working = false, hasError = false, peeking = false, JollyOutfit.NIGHTCAP, 23, 12)
-        assertEquals(JollyState.SLEEP, night.state)
-        assertTrue(night.showZzz)
+        val spin = physics.step(0.03f, working = false, hasError = false, peeking = false, JollyOutfit.NIGHTCAP, 23, 12)
+        assertEquals(JollyState.DRESS_UP, spin.state)
+        assertTrue(spin.showDressBurst)
+
+        // Advance past halfway point of dress-up twirl: outfit is now worn persistently!
+        repeat(18) {
+            physics.step(0.04f, working = false, hasError = false, peeking = false, JollyOutfit.NIGHTCAP, 23, 12)
+        }
+        val after = physics.step(0.04f, working = false, hasError = false, peeking = false, JollyOutfit.NIGHTCAP, 23, 12)
+        assertEquals(JollyOutfit.NIGHTCAP, after.wornOutfit)
     }
 
     @Test
