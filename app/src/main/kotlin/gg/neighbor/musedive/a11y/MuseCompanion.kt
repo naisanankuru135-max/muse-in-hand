@@ -81,10 +81,24 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     }
     private val scope = MainScope()
     private val screen = MutableStateFlow(true)
+    private fun syncScreenState() {
+        val awake = service.getSystemService(PowerManager::class.java).isInteractive &&
+            !service.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        if (screen.value != awake) screen.value = awake
+    }
+    private val recheckScreen = Runnable { syncScreenState() }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            screen.value = intent.action != Intent.ACTION_SCREEN_OFF &&
-                !service.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                removeCallbacks(recheckScreen)
+                screen.value = false
+            } else {
+                syncScreenState()
+                // ColorOS/Android 16 can broadcast SCREEN_ON before keyguard clears or swallow USER_PRESENT.
+                removeCallbacks(recheckScreen)
+                postDelayed(recheckScreen, 500L)
+                postDelayed(recheckScreen, 1_500L)
+            }
         }
     }
 
@@ -122,6 +136,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
 
     fun stop() {
         scope.cancel()
+        removeCallbacks(recheckScreen)
         runCatching { service.unregisterReceiver(receiver) }
         hide()
         sprites.release()
@@ -133,6 +148,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     }
 
     fun onWindowChanged(packageName: String?) {
+        syncScreenState()
         val homes = launcher.homePackages()
         val nowHome = packageName != null && packageName in homes
         if (nowHome != onHomeScreen) {
