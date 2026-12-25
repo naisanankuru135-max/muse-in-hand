@@ -162,8 +162,8 @@
   },
   {
     "name": "raincoat_walk",
-    "count": 1,
-    "fps": 4,
+    "count": 2,
+    "fps": 5,
     "loop": true,
     "ext": "webp"
   },
@@ -171,6 +171,34 @@
     "name": "raincoat_happy",
     "count": 1,
     "fps": 5,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "scarf",
+    "count": 1,
+    "fps": 2,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "scarf_walk",
+    "count": 1,
+    "fps": 5,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "scarf_happy",
+    "count": 1,
+    "fps": 5,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "ribbon",
+    "count": 1,
+    "fps": 2,
     "loop": true,
     "ext": "webp"
   },
@@ -218,6 +246,13 @@
   },
   {
     "name": "shy_happy",
+    "count": 1,
+    "fps": 2,
+    "loop": true,
+    "ext": "webp"
+  },
+  {
+    "name": "peek",
     "count": 1,
     "fps": 2,
     "loop": true,

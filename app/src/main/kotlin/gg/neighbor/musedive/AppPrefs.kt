@@ -110,6 +110,24 @@ class AppPrefs(context: Context) {
         _jollyLiveliness.value = level
     }
 
+    private val _jollyWeather = MutableStateFlow(
+        gg.neighbor.musedive.core.avatar.JollyWeather.fromWire(prefs.getString(JOLLY_WEATHER, null)),
+    )
+    val jollyWeather: StateFlow<gg.neighbor.musedive.core.avatar.JollyWeather> = _jollyWeather.asStateFlow()
+
+    fun setJollyWeather(weather: gg.neighbor.musedive.core.avatar.JollyWeather) {
+        prefs.edit().putString(JOLLY_WEATHER, weather.wire).apply()
+        _jollyWeather.value = weather
+    }
+
+    private val _weatherAutoFetch = MutableStateFlow(prefs.getBoolean(JOLLY_WEATHER_AUTO_FETCH, false))
+    val weatherAutoFetch: StateFlow<Boolean> = _weatherAutoFetch.asStateFlow()
+
+    fun setWeatherAutoFetch(enabled: Boolean) {
+        prefs.edit().putBoolean(JOLLY_WEATHER_AUTO_FETCH, enabled).apply()
+        _weatherAutoFetch.value = enabled
+    }
+
     private val _notificationAllowPackages = MutableStateFlow(
         prefs.getStringSet(NOTIFY_ALLOW_PACKAGES, emptySet()).orEmpty().toSet(),
     )
@@ -288,6 +306,8 @@ class AppPrefs(context: Context) {
         private const val JOLLY_OUTFIT = "jolly_outfit"
         private const val JOLLY_SIZE_DP = "jolly_size_dp"
         private const val JOLLY_LIVELINESS = "jolly_liveliness"
+        private const val JOLLY_WEATHER = "jolly_weather"
+        private const val JOLLY_WEATHER_AUTO_FETCH = "jolly_weather_auto_fetch"
         const val MIN_JOLLY_SIZE_DP = 64
         const val MAX_JOLLY_SIZE_DP = 120
         const val DEFAULT_JOLLY_SIZE_DP = 92

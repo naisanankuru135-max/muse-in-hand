@@ -6,6 +6,8 @@ package gg.neighbor.musedive
 
 import android.app.Application
 import android.content.Context
+import gg.neighbor.musedive.core.avatar.JollyOutfit
+import gg.neighbor.musedive.core.avatar.JollyWeather
 import gg.neighbor.musedive.core.command.CommandTrace
 import gg.neighbor.musedive.core.command.LinkDiagnostics
 import gg.neighbor.musedive.cue.Notifications
@@ -49,6 +51,12 @@ class AppStatus {
     val banner = MutableStateFlow<Finish?>(null)
     val appInFront = MutableStateFlow(false)
     val trace = CommandTrace()
+    /** Currently worn Jolly outfit, mirrored to the home-screen widget (F-01). */
+    val wornOutfit = MutableStateFlow(JollyOutfit.NONE)
+    /** Monotonic pulse fired when an allowlisted notification arrives; stores zero content (F-03). */
+    val notifyPulseSeq = MutableStateFlow(0L)
+    /** Latest coarse weather hint for auto dress-up (F-02). */
+    val weatherHint = MutableStateFlow(JollyWeather.UNKNOWN)
 }
 
 /** How Muse's work on the phone ended, as the in-app notice shows it. */

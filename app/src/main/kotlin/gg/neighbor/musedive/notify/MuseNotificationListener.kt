@@ -27,6 +27,16 @@ class MuseNotificationListener : NotificationListenerService() {
         super.onListenerDisconnected()
     }
 
+    /** F-03: fire a content-free pulse when an allowlisted (non-blocked) notification arrives. */
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        super.onNotificationPosted(sbn)
+        val pkg = sbn?.packageName ?: return
+        val prefs = applicationContext.museDive.prefs
+        if (pkg in prefs.notificationAllowPackages.value && pkg !in prefs.policy.value.blockedPackages) {
+            applicationContext.museDive.status.notifyPulseSeq.value += 1L
+        }
+    }
+
     fun readAllowlisted(context: Context, limit: Int): List<NotificationItem> {
         val prefs = context.museDive.prefs
         val allowed = prefs.notificationAllowPackages.value

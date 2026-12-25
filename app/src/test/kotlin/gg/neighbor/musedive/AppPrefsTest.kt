@@ -91,5 +91,13 @@ class AppPrefsTest {
         val reloaded = AppPrefs(app)
         assertEquals(104, reloaded.jollySizeDp.value)
         assertEquals(gg.neighbor.musedive.core.avatar.JollyLiveliness.LIVELY, reloaded.jollyLiveliness.value)
+
+        assertEquals(gg.neighbor.musedive.core.avatar.JollyWeather.UNKNOWN, reloaded.jollyWeather.value)
+        assertFalse(reloaded.weatherAutoFetch.value)
+        reloaded.setJollyWeather(gg.neighbor.musedive.core.avatar.JollyWeather.RAIN)
+        reloaded.setWeatherAutoFetch(true)
+        val reloaded2 = AppPrefs(app)
+        assertEquals(gg.neighbor.musedive.core.avatar.JollyWeather.RAIN, reloaded2.jollyWeather.value)
+        assertTrue(reloaded2.weatherAutoFetch.value)
     }
 }

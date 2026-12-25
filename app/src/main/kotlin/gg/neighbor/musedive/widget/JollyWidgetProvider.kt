@@ -72,7 +72,7 @@ class JollyWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_status, statusText)
             views.setInt(R.id.widget_accent_bar, "setBackgroundColor", accent)
 
-            val bm = JollySpriteStore.loadSingle(context, mood)
+            val bm = JollySpriteStore.loadSingle(context, mood, app.status.wornOutfit.value)
             if (bm != null) {
                 views.setImageViewBitmap(R.id.widget_jolly_img, bm)
             } else {

@@ -33,23 +33,30 @@ import gg.neighbor.musedive.avatar.MuseLook
 import gg.neighbor.musedive.avatar.MuseMode
 import gg.neighbor.musedive.avatar.MusePixel
 import gg.neighbor.musedive.core.avatar.JollyFrame
+import gg.neighbor.musedive.core.avatar.JollyOutfit
 import gg.neighbor.musedive.core.avatar.JollyPhysics
 import gg.neighbor.musedive.core.avatar.JollyState
+import gg.neighbor.musedive.core.avatar.JollyWeather
 import gg.neighbor.musedive.core.avatar.Platform
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
 import gg.neighbor.musedive.ui.MainActivity
+import gg.neighbor.musedive.weather.JollyWeatherSync
+import gg.neighbor.musedive.widget.JollyWidgetProvider
 import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Energetic 3D Jolly overlay (with optional classic pixel-art fallback).
@@ -76,6 +83,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     private var lastFrameMs = 0L
     private var lastLayoutPushMs = 0L
     private var lastTapMs = 0L
+    private var lastSyncedOutfit = JollyOutfit.NONE
     private var isAllowed = false
     private var isWorking = false
     private var lastError = false
@@ -147,6 +155,26 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
                 }
                 update(ok && awake, v.resident, v.working, v.want3d)
             }.collect()
+        }
+        // F-03: react to allowlisted notifications (content-free pulse only).
+        scope.launch {
+            app.status.notifyPulseSeq.drop(1).collect {
+                physics.triggerNotifyReaction()
+                if (parent != null) invalidate()
+            }
+        }
+        // F-02: optional coarse weather fetch (zero GPS; runs off main thread when opted in).
+        scope.launch {
+            combine(app.prefs.weatherAutoFetch, app.prefs.jollyWeather) { autoFetch, manual -> autoFetch to manual }.collect { (autoFetch, manual) ->
+                if (manual != JollyWeather.UNKNOWN) {
+                    app.status.weatherHint.value = manual
+                } else if (autoFetch) {
+                    val fetched = withContext(Dispatchers.IO) { JollyWeatherSync.fetchIfStale() }
+                    app.status.weatherHint.value = fetched
+                } else {
+                    app.status.weatherHint.value = JollyWeather.UNKNOWN
+                }
+            }
         }
     }
 
@@ -423,7 +451,14 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
             hourOfDay = cal.get(Calendar.HOUR_OF_DAY),
             monthOfYear = cal.get(Calendar.MONTH) + 1,
             liveliness = app.prefs.jollyLiveliness.value,
+            weather = app.status.weatherHint.value,
         )
+        // F-01: keep home-screen widget outfit synced with what Jolly is currently wearing.
+        if (frame.wornOutfit != lastSyncedOutfit) {
+            lastSyncedOutfit = frame.wornOutfit
+            app.status.wornOutfit.value = frame.wornOutfit
+            JollyWidgetProvider.updateAll(service)
+        }
         if (!peeking && parent != null) {
             val nx = frame.x.toInt()
             val ny = overlayY(frame.y)
@@ -507,6 +542,10 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
                 dest.set(px, 0, px + width, width)
             }
             canvas.drawBitmap(bm, null, dest, paint3d)
+            // F-04: soft seasonal accessory overlay when no dedicated WebP clip is packed yet.
+            if (!peeking && sprites.needsAccessoryOverlay(frame.wornOutfit)) {
+                drawSeasonalAccessory(canvas, frame.wornOutfit, dest)
+            }
             canvas.restore()
         }
         if (frame.showDressBurst && !peeking) {
@@ -522,6 +561,13 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
                 textPaint.textSize = dp(12).toFloat()
                 canvas.drawText("✦", cx + (r * cos(ang)).toFloat(), cy + (r * sin(ang)).toFloat(), textPaint)
             }
+        } else if (frame.showNotify && !peeking) {
+            // F-03: tiny pastel envelope/sparkle badge for allowlisted notifications (no text).
+            textPaint.color = Color.argb(235, 110, 152, 255)
+            textPaint.textSize = dp(12).toFloat()
+            val drift = ((elapsedSec * 14) % 10).toFloat()
+            textPaint.alpha = (235 - drift * 8).toInt().coerceIn(120, 240)
+            canvas.drawText("✉✦", w * 0.56f, dp(17) - drift * 0.5f, textPaint)
         } else if (frame.showHeart && !peeking) {
             // A-04: affectionate floating heart on double-tap pet.
             textPaint.color = Color.argb(235, 255, 118, 168)
@@ -548,6 +594,40 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
                 else -> 33L
             }
             postInvalidateDelayed(delay)
+        }
+    }
+
+    private fun drawSeasonalAccessory(canvas: Canvas, outfit: JollyOutfit, bounds: Rect) {
+        val bw = bounds.width().toFloat()
+        val bh = bounds.height().toFloat()
+        val cx = bounds.centerX().toFloat()
+        when (outfit) {
+            JollyOutfit.SCARF -> {
+                val top = bounds.top + bh * 0.58f
+                val h = bh * 0.11f
+                lamp.color = Color.rgb(218, 92, 84)
+                shadowRect.set(cx - bw * 0.28f, top, cx + bw * 0.28f, top + h)
+                canvas.drawRoundRect(shadowRect, h * 0.45f, h * 0.45f, lamp)
+                // Cozy scarf tail + subtle cream stripe
+                shadowRect.set(cx + bw * 0.06f, top + h * 0.65f, cx + bw * 0.19f, top + h * 2.15f)
+                canvas.drawRoundRect(shadowRect, h * 0.30f, h * 0.30f, lamp)
+                lamp.color = Color.argb(180, 255, 240, 220)
+                shadowRect.set(cx - bw * 0.24f, top + h * 0.40f, cx + bw * 0.24f, top + h * 0.60f)
+                canvas.drawRoundRect(shadowRect, h * 0.15f, h * 0.15f, lamp)
+            }
+            JollyOutfit.RIBBON -> {
+                val ry = bounds.top + bh * 0.14f
+                val rw = bw * 0.12f
+                val rh = bh * 0.065f
+                lamp.color = Color.rgb(142, 186, 252)
+                shadowRect.set(cx - rw * 1.45f, ry - rh, cx - rw * 0.12f, ry + rh)
+                canvas.drawOval(shadowRect, lamp)
+                shadowRect.set(cx + rw * 0.12f, ry - rh, cx + rw * 1.45f, ry + rh)
+                canvas.drawOval(shadowRect, lamp)
+                lamp.color = Color.rgb(208, 228, 255)
+                canvas.drawCircle(cx, ry, rh * 0.65f, lamp)
+            }
+            else -> {}
         }
     }
 

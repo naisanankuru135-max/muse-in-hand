@@ -49,13 +49,17 @@ internal class JollySpriteStore(private val context: Context) {
         available = clips.containsKey(JollyState.IDLE.wire)
     }
 
-    fun frame(state: JollyState, elapsedSec: Double, wornOutfit: gg.neighbor.musedive.core.avatar.JollyOutfit = gg.neighbor.musedive.core.avatar.JollyOutfit.NONE): Bitmap? {
+    fun frame(state: JollyState, elapsedSec: Double, wornOutfit: JollyOutfit = JollyOutfit.NONE): Bitmap? {
         val clip = resolveClip(state, wornOutfit) ?: return null
         val n = clip.frames.size
         if (n == 1) return clip.frames[0]
         val idx = (elapsedSec * clip.fps).toInt()
         return clip.frames[if (clip.loop) ((idx % n) + n) % n else idx.coerceIn(0, n - 1)]
     }
+
+    /** Returns true if the seasonal accessory should be rendered as a soft Canvas overlay (F-04). */
+    fun needsAccessoryOverlay(worn: JollyOutfit): Boolean =
+        JollyBehavior.needsAccessoryOverlay(worn, clips.keys)
 
     private fun resolveClip(state: JollyState, worn: JollyOutfit): Clip? {
         val key = JollyBehavior.resolveClipKey(state, worn, clips.keys)
@@ -74,9 +78,15 @@ internal class JollySpriteStore(private val context: Context) {
     }
 
     companion object {
-        /** Lightweight single-frame decode for home-screen widgets without loading every clip. */
-        fun loadSingle(context: Context, state: JollyState): Bitmap? {
-            for (name in listOf(state.wire, JollyState.IDLE.wire)) {
+        /** Lightweight single-frame decode for home-screen widgets reflecting worn outfit (F-01). */
+        fun loadSingle(context: Context, state: JollyState, worn: JollyOutfit = JollyOutfit.NONE): Bitmap? {
+            val avail = runCatching {
+                val raw = context.assets.open("jolly/manifest.json").bufferedReader().use { it.readText() }
+                val arr = JSONArray(raw)
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank) }.toSet()
+            }.getOrDefault(emptySet())
+            val resolved = if (avail.isNotEmpty()) JollyBehavior.resolveClipKey(state, worn, avail) else state.wire
+            for (name in listOf(resolved, state.wire, JollyState.IDLE.wire).distinct()) {
                 for (ext in listOf("webp", "png")) {
                     val bm = runCatching {
                         context.assets.open("jolly/$name/00.$ext").use { BitmapFactory.decodeStream(it) }

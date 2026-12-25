@@ -35,6 +35,32 @@ enum class JollyOutfit(val wire: String) {
     RAINCOAT("raincoat"),
     NIGHTCAP("nightcap"),
     SUNGLASSES("cool"),
+    SCARF("scarf"),
+    RIBBON("ribbon"),
+}
+
+/** Lightweight weather hint for smart auto dress-up (F-02). */
+enum class JollyWeather(val wire: String, val label: String) {
+    UNKNOWN("unknown", "自動"),
+    CLEAR("clear", "晴れ"),
+    CLOUDY("cloudy", "くもり"),
+    RAIN("rain", "雨"),
+    SNOW("snow", "雪"),
+    ;
+
+    companion object {
+        fun fromWire(wire: String?): JollyWeather =
+            entries.firstOrNull { it.wire == wire } ?: UNKNOWN
+
+        /** Maps Open-Meteo WMO weather_code to a coarse outfit category. */
+        fun fromWmoCode(code: Int): JollyWeather = when (code) {
+            0, 1 -> CLEAR
+            2, 3, 45, 48 -> CLOUDY
+            in 51..67, in 80..82, in 95..99 -> RAIN
+            in 71..77, 85, 86 -> SNOW
+            else -> UNKNOWN
+        }
+    }
 }
 
 /** User-selectable activity level for Jolly (A-03). */
@@ -79,4 +105,5 @@ data class JollyFrame(
     val spinScaleX: Float,
     val showHeart: Boolean = false,
     val tiltDeg: Float = 0f,
+    val showNotify: Boolean = false,
 )

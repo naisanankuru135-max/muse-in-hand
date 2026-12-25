@@ -7,6 +7,7 @@ import gg.neighbor.musedive.core.avatar.JollyLiveliness
 import gg.neighbor.musedive.core.avatar.JollyOutfit
 import gg.neighbor.musedive.core.avatar.JollyPhysics
 import gg.neighbor.musedive.core.avatar.JollyState
+import gg.neighbor.musedive.core.avatar.JollyWeather
 import gg.neighbor.musedive.core.avatar.Platform
 import gg.neighbor.musedive.core.command.NotificationDigest
 import gg.neighbor.musedive.core.command.NotificationItem
@@ -141,6 +142,31 @@ class Step2CoreTest {
             if (f.state == JollyState.WALK) sawWalk = true
         }
         assertTrue(!sawWalk, "Narrow icon (< spriteSize) should play emote or hop, not 1-frame WALK")
+    }
+
+    @Test
+    fun weatherAdaptsAutoOutfitAndSeasonalOverlayFlagsCorrectly() {
+        assertEquals(JollyWeather.CLEAR, JollyWeather.fromWmoCode(0))
+        assertEquals(JollyWeather.RAIN, JollyWeather.fromWmoCode(61))
+        assertEquals(JollyWeather.SNOW, JollyWeather.fromWmoCode(73))
+
+        val rainPicks = (0 until 600).map { JollyBehavior.pickAutoOutfit(14, 6, Random(it), JollyWeather.RAIN) }
+        assertTrue(rainPicks.count { it == JollyOutfit.RAINCOAT } > 250, "RAIN should strongly favor RAINCOAT")
+
+        val snowPicks = (0 until 600).map { JollyBehavior.pickAutoOutfit(14, 1, Random(it + 2000), JollyWeather.SNOW) }
+        assertTrue(snowPicks.count { it == JollyOutfit.SCARF || it == JollyOutfit.BEANIE } > 280, "SNOW should strongly favor SCARF/BEANIE")
+
+        val baseClips = setOf("idle", "walk", "beanie", "raincoat", "nightcap", "cool")
+        assertTrue(JollyBehavior.needsAccessoryOverlay(JollyOutfit.SCARF, baseClips))
+        assertTrue(JollyBehavior.needsAccessoryOverlay(JollyOutfit.RIBBON, baseClips))
+        assertTrue(!JollyBehavior.needsAccessoryOverlay(JollyOutfit.SCARF, baseClips + "scarf"))
+        assertTrue(!JollyBehavior.needsAccessoryOverlay(JollyOutfit.BEANIE, baseClips))
+
+        val physics = JollyPhysics(spriteSize = 180f, rng = Random(5))
+        physics.configure(1080f, 2400f, 140f)
+        physics.triggerNotifyReaction()
+        val f = physics.step(0.04f, false, false, false, JollyOutfit.AUTO, 14, 6)
+        assertTrue(f.showNotify, "Expected F-03 notify reaction badge")
     }
 
     @Test

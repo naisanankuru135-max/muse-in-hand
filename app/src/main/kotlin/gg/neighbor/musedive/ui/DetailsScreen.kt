@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +52,7 @@ import gg.neighbor.musedive.R
 import gg.neighbor.musedive.core.DeviceColor
 import gg.neighbor.musedive.core.avatar.JollyLiveliness
 import gg.neighbor.musedive.core.avatar.JollyOutfit
+import gg.neighbor.musedive.core.avatar.JollyWeather
 import gg.neighbor.musedive.core.command.SecurityLevel
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
@@ -93,6 +96,8 @@ fun DetailsScreen(
     val jollyOutfit by app.prefs.jollyOutfit.collectAsState()
     val jollySizeDp by app.prefs.jollySizeDp.collectAsState()
     val jollyLiveliness by app.prefs.jollyLiveliness.collectAsState()
+    val jollyWeather by app.prefs.jollyWeather.collectAsState()
+    val weatherAutoFetch by app.prefs.weatherAutoFetch.collectAsState()
     val notifyAllowed by app.prefs.notificationAllowPackages.collectAsState()
     val wifiSsidEnabled by app.prefs.wifiSsidEnabled.collectAsState()
     val retentionDays by app.prefs.auditRetentionDays.collectAsState()
@@ -385,26 +390,67 @@ fun DetailsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
-            Text("お着替え", style = MuseType.body, color = palette.ink, modifier = Modifier.weight(1f))
-            for ((outfit, label) in listOf(
-                JollyOutfit.AUTO to "自動",
-                JollyOutfit.NONE to "素体",
-                JollyOutfit.SUNGLASSES to "鏡",
-                JollyOutfit.BEANIE to "帽",
-                JollyOutfit.RAINCOAT to "雨",
-                JollyOutfit.NIGHTCAP to "夜",
-            )) {
-                val selected = jollyOutfit == outfit
-                Text(
-                    label,
-                    style = MuseType.small.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
-                    color = if (selected) palette.deviceBlue else palette.ink2,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (selected) palette.surface else palette.paper)
-                        .clickable { app.prefs.setJollyOutfit(outfit) }
-                        .padding(horizontal = Space.s, vertical = Space.xs),
-                )
+            Text("お着替え", style = MuseType.body, color = palette.ink)
+            Spacer(Modifier.width(Space.s))
+            Row(
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                for ((outfit, label) in listOf(
+                    JollyOutfit.AUTO to "自動",
+                    JollyOutfit.NONE to "素体",
+                    JollyOutfit.SUNGLASSES to "鏡",
+                    JollyOutfit.BEANIE to "帽",
+                    JollyOutfit.RAINCOAT to "雨",
+                    JollyOutfit.NIGHTCAP to "夜",
+                    JollyOutfit.SCARF to "巻",
+                    JollyOutfit.RIBBON to "結",
+                )) {
+                    val selected = jollyOutfit == outfit
+                    Text(
+                        label,
+                        style = MuseType.small.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+                        color = if (selected) palette.deviceBlue else palette.ink2,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) palette.surface else palette.paper)
+                            .clickable { app.prefs.setJollyOutfit(outfit) }
+                            .padding(horizontal = Space.s, vertical = Space.xs),
+                    )
+                }
+            }
+        }
+        FlatDivider()
+        FlatToggleRow(
+            title = "天気で自動お着替え",
+            subtitle = "位置情報を使わず東京の概況天気を30分おきに参照します（雨ならレインコート等）",
+            checked = weatherAutoFetch,
+            onCheckedChange = app.prefs::setWeatherAutoFetch,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = Space.m),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            Text("天気指定", style = MuseType.body, color = palette.ink)
+            Spacer(Modifier.width(Space.s))
+            Row(
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                for (w in JollyWeather.entries) {
+                    val selected = jollyWeather == w
+                    Text(
+                        w.label,
+                        style = MuseType.small.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+                        color = if (selected) palette.deviceBlue else palette.ink2,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) palette.surface else palette.paper)
+                            .clickable { app.prefs.setJollyWeather(w) }
+                            .padding(horizontal = Space.s, vertical = Space.xs),
+                    )
+                }
             }
         }
         FlatDivider()

@@ -34,7 +34,7 @@ class JollyPhysics(
     private var currentPlatform: Platform? = null
     private var airCruiseY: Float? = null
     private var vx = 0f; private var vy = 0f
-    private var stateTimer = 2.6f; private var landTimer = 0f; private var heartTimer = 0f
+    private var stateTimer = 2.6f; private var landTimer = 0f; private var heartTimer = 0f; private var notifyTimer = 0f
     private var jumpCooldown = 9.5f; private var outfitTimer = 42f
     private var dressTimer = 0f; private var pendingOutfit: JollyOutfit? = null
     private var lastRequestedMode: JollyOutfit = JollyOutfit.AUTO
@@ -93,6 +93,14 @@ class JollyPhysics(
     /** Double-tap affectionate pet reaction with floating heart (A-04). */
     fun triggerPet() { state = JollyState.SHY_HAPPY; stateTimer = 1.6f; heartTimer = 1.8f; idleSeconds = 0f; walkTilt = 0f; vy = -150f; scaleX = 1.06f; scaleY = 0.94f }
 
+    /** F-03: subtle envelope/sparkle reaction when an allowlisted notification arrives (no text). */
+    fun triggerNotifyReaction() {
+        notifyTimer = 2.8f; idleSeconds = 0f
+        if (state != JollyState.DRAG && state != JollyState.DRESS_UP && state != JollyState.SLEEP) {
+            scaleX = 0.95f; scaleY = 1.06f
+        }
+    }
+
     fun startDressUp(next: JollyOutfit) {
         if (next == wornOutfit && state != JollyState.DRESS_UP) return
         pendingOutfit = next; state = JollyState.DRESS_UP; dressTimer = DRESS_DURATION; vx = 0f; vy = -180f; walkTilt = 0f; idleSeconds = 0f
@@ -102,9 +110,11 @@ class JollyPhysics(
         dtSec: Float, working: Boolean, hasError: Boolean, peeking: Boolean,
         outfitMode: JollyOutfit, hourOfDay: Int, monthOfYear: Int,
         liveliness: JollyLiveliness = JollyLiveliness.NORMAL,
+        weather: JollyWeather = JollyWeather.UNKNOWN,
     ): JollyFrame {
         val dt = dtSec.coerceIn(0.001f, 0.08f)
         if (heartTimer > 0f) heartTimer = max(0f, heartTimer - dt)
+        if (notifyTimer > 0f) notifyTimer = max(0f, notifyTimer - dt)
         if (!outfitInitialized) {
             outfitInitialized = true; lastRequestedMode = outfitMode
             if (outfitMode != JollyOutfit.AUTO) wornOutfit = outfitMode // B-04: no bare flash on restart
@@ -139,7 +149,7 @@ class JollyPhysics(
         if (state == JollyState.WALK || state == JollyState.ROLL) stepWalk(dt, liveliness) else walkTilt = 0f
         if (outfitMode == JollyOutfit.AUTO && outfitTimer <= 0f) {
             outfitTimer = 42f + rng.nextFloat() * 34f
-            val next = JollyBehavior.pickAutoOutfit(hourOfDay, monthOfYear, rng)
+            val next = JollyBehavior.pickAutoOutfit(hourOfDay, monthOfYear, rng, weather)
             if (next != wornOutfit) { startDressUp(next); return makeFrame(airborne = true, dressBurst = true, sparkle = true) }
         }
         val canHop = state != JollyState.SLEEP && state != JollyState.LOUNGE && !(state == JollyState.WALK && stateTimer > 1.0f)
@@ -256,7 +266,7 @@ class JollyPhysics(
             x = x, y = dy, scaleX = scaleX, scaleY = scaleY, facingRight = facingRight,
             state = forceState ?: state, wornOutfit = wornOutfit, airborne = airborne,
             shadowScale = shadowScale, showZzz = zzz, showSparkle = sparkle,
-            showDressBurst = dressBurst, spinScaleX = spinScaleX, showHeart = heartTimer > 0f, tiltDeg = walkTilt,
+            showDressBurst = dressBurst, spinScaleX = spinScaleX, showHeart = heartTimer > 0f, tiltDeg = walkTilt, showNotify = notifyTimer > 0f,
         )
     }
 
