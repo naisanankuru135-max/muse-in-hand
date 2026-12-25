@@ -64,7 +64,6 @@ class JollyWidgetProvider : AppWidgetProvider() {
             val accent = when (profile.color) {
                 DeviceColor.PURPLE -> Color.parseColor("#7C4DFF")
                 DeviceColor.TEAL -> Color.parseColor("#00897B")
-                DeviceColor.ORANGE -> Color.parseColor("#EF6C00")
                 DeviceColor.BLUE -> Color.parseColor("#2962FF")
             }
 

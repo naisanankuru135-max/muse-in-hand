@@ -342,112 +342,127 @@ def build_jolly():
     pivot.parent = root
     link_only(pivot, col_body)
 
-    # ---- Chunky Yeti-Baby / Cozy Plushie Torso (NO neck pinch!) ----
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=32, radius=1.0, location=(0, 0, 0.05))
+    # ---- Sculpt EXACT v4 / Real Plushie Silhouette (NO onion/egg triangle!) ----
+    # Target silhouette matching jolly_concept_sheet_v4_1798159984368.jpg:
+    # - Upright chunky yeti-baby body (~1 : 1.24 torso+head aspect), NOT a squat round ball!
+    # - Broad semicircular dome head curving smoothly down nearly-straight plush sides
+    #   into a plump gently-rounded belly (NO pointy/triangular top!).
+    # We use a smooth superellipse profile defined by z_norm in [-1, +1] -> exact radius rx(z), ry(z)!
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=56, ring_count=40, radius=1.0, location=(0, 0, 0.08))
     body = bpy.context.active_object
     body.name = "Body"
     link_only(body, col_body)
     body.parent = pivot
 
-    # Sculpt plump rounded yeti-baby profile (rounded dome head + wider round belly, NO pointy top!)
+    def profile_width(zn):
+        # Single C-infinity smooth plush silhouette (ZERO step/kink at chin level!)
+        # Top half: generous rounded semicircle dome. Bottom half: plump cozy belly curving cleanly to legs.
+        s = math.sqrt(max(0.0, 1.0 - zn * zn))
+        # Soft superellipse fullness so head stays round AND belly feels plump & huggable!
+        full = (1.0 - zn * zn) ** 0.38 if abs(zn) < 1.0 else 0.0
+        # Slight pear warmth (narrower gentle head = 0.90, plumper belly = 1.05 around zn = -0.25)
+        belly_bias = 0.96 + 0.11 * math.exp(-((zn + 0.25) / 0.56) ** 2) - 0.05 * max(0.0, zn) ** 1.4
+        return 0.72 * full * belly_bias * (0.15 + 0.85 * min(1.0, s * 2.5))
+
     for v in body.data.vertices:
-        x, y, z = v.co
-        # Broad plump rounded capsule: gentle belly bulge around z=-0.22, full round head dome near z=+0.55..+1.0
-        belly = 1.0 + 0.14 * math.exp(-((z + 0.25) / 0.58) ** 2)
-        head_round = 1.0 + 0.08 * math.exp(-((z - 0.58) / 0.44) ** 2)
-        # Convert sphere slightly toward a rounded superellipse so the top dome stays wide & cute!
-        dome_lift = 1.0 + 0.16 * max(0.0, z) * (1.0 - z * z * 0.5)
-        x *= 0.74 * belly * (0.94 + 0.06 * head_round) * (1.0 + 0.08 * max(0.0, z) * (1.0 - abs(z)))
-        y *= 0.64 * belly * (0.94 + 0.06 * head_round)
-        z *= 0.94 * (0.96 if z > 0.6 else 1.0)
-        if z > 0.62:
-            z = 0.62 + (z - 0.62) * 0.78
-        # Gently flatten bottom slightly for natural stuffed-plush weight
-        if z < -0.60:
-            z = -0.60 + (z + 0.60) * 0.52
-        # Subtle recessed pocket on upper front where the oval face sits flush
-        if y < -0.32 and z > -0.02:
-            fx = x / 0.46
-            fz = (z - 0.30) / 0.30
+        r_orig = math.hypot(v.co.x, v.co.y)
+        zn = max(-1.0, min(1.0, v.co.z))
+        ang_w = profile_width(zn)
+        if r_orig > 1e-6:
+            cx = v.co.x / r_orig
+            cy = v.co.y / r_orig
+        else:
+            cx, cy = 0.0, 0.0
+        x = cx * ang_w
+        y = cy * ang_w * 0.85
+        z = zn * 0.98
+        if z < -0.78:
+            z = -0.78 + (z + 0.78) * 0.45
+        if y < -0.32 and z > 0.12:
+            fx = x / 0.40
+            fz = (z - 0.46) / 0.30
             d2 = fx * fx + fz * fz
             if d2 < 1.15:
-                depth = max(0.0, 1.0 - d2 / 1.15) ** 1.6
-                y += 0.13 * depth
+                depth = max(0.0, 1.0 - d2 / 1.15) ** 1.7
+                y += 0.12 * depth
         v.co = (x, y, z)
     smooth_shade(body)
     body.data.materials.append(mat_sherpa)
     add_subsurf(body, 1, 2)
-    add_fluff_displace(body, "Tex_BodyFluff", strength=0.052, noise_scale=0.13)
-    add_short_fur_particles(body, count=3600, length=0.042, seed=11)
+    add_fluff_displace(body, "Tex_BodyFluff", strength=0.044, noise_scale=0.13)
+    add_short_fur_particles(body, count=4200, length=0.040, seed=11)
 
-    # ---- Thick Chubby Cylindrical Plush Arms (tucked cozily close to body like v4!) ----
+    # ---- Thick Chubby Plush Sausage Arms (smooth rounded uv_sphere — ZERO pointy fins!) ----
     arms = {}
     for side, sgn in (("L", -1.0), ("R", 1.0)):
         arm_pivot = bpy.data.objects.new(f"ArmPivot_{side}", None)
-        arm_pivot.location = (sgn * 0.62, -0.04, 0.14)
+        arm_pivot.location = (sgn * 0.62, -0.02, 0.16)
         arm_pivot.parent = pivot
         link_only(arm_pivot, col_body)
 
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=28, ring_count=18, radius=1.0, location=(sgn * 0.10, 0.0, -0.27))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=1.0, location=(sgn * 0.10, -0.02, -0.25))
         arm = bpy.context.active_object
         arm.name = f"Arm_{side}"
         link_only(arm, col_body)
         for v in arm.data.vertices:
             x, y, z = v.co
-            taper = 1.0 + 0.10 * (-z)
-            v.co = (x * 0.24 * taper, y * 0.23 * taper, z * 0.40)
-        arm.rotation_euler = (0.06, sgn * -0.26, 0.0)
+            # Plump thick rounded mitten-arm (slightly fuller toward rounded cuff!)
+            sw = 1.0 + 0.12 * math.exp(-((z + 0.25) / 0.65) ** 2)
+            v.co = (x * 0.23 * sw, y * 0.22 * sw, z * 0.41)
+        arm.rotation_euler = (0.08, sgn * -0.28, 0.0)
         smooth_shade(arm)
         arm.data.materials.append(mat_sherpa)
-        add_subsurf(arm, 1, 1)
-        add_fluff_displace(arm, f"Tex_ArmFluff_{side}", strength=0.036, noise_scale=0.15)
-        add_short_fur_particles(arm, count=650, length=0.036, seed=21 if side == "L" else 22)
+        add_subsurf(arm, 1, 2)
+        add_fluff_displace(arm, f"Tex_ArmFluff_{side}", strength=0.032, noise_scale=0.15)
+        add_short_fur_particles(arm, count=720, length=0.035, seed=21 if side == "L" else 22)
         arm.parent = arm_pivot
         arms[side] = arm_pivot
 
-    # ---- Thick Chubby Cylindrical Plush Legs (clear gap between them!) ----
+    # ---- Thick Upright Pillar Legs with Firm Flat Bottom Soles (exact v4!) ----
     legs = {}
     for side, sgn in (("L", -1.0), ("R", 1.0)):
         leg_pivot = bpy.data.objects.new(f"LegPivot_{side}", None)
-        leg_pivot.location = (sgn * 0.34, 0.0, -0.56)
+        leg_pivot.location = (sgn * 0.31, -0.02, -0.76)
         leg_pivot.parent = pivot
         link_only(leg_pivot, col_body)
 
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=28, ring_count=18, radius=1.0, location=(0.0, -0.02, -0.18))
+        bpy.ops.mesh.primitive_cylinder_add(vertices=28, radius=0.23, depth=0.46, location=(0.0, 0.0, -0.18))
         leg = bpy.context.active_object
         leg.name = f"Leg_{side}"
         link_only(leg, col_body)
         for v in leg.data.vertices:
-            x, y, z = v.co
-            # Thick stout cylindrical plush leg with slightly flattened bottom sole
-            rad = 1.0 + 0.08 * math.exp(-((z + 0.4) / 0.5) ** 2)
-            x *= 0.26 * rad
-            y *= 0.27 * rad
-            z *= 0.26
-            if z < -0.16:
-                z = -0.16 + (z + 0.16) * 0.40
-                y -= 0.04 * (1.0 - min(1.0, abs(x) / 0.26))
-            v.co = (x, y, z)
+            zn = v.co.z / 0.23
+            # Sturdy straight cylinder leg with gentle rounded foot sole curving slightly forward
+            taper = 1.04 - 0.04 * zn
+            if zn < -0.68:
+                tt = (-0.68 - zn) / 0.32
+                taper *= 1.05 - 0.14 * (tt * tt)
+            elif zn > 0.72:
+                tt = (zn - 0.72) / 0.28
+                taper *= 1.0 - 0.12 * (tt * tt)
+            v.co.x *= taper
+            v.co.y *= taper * 1.06
+            if zn < -0.55:
+                v.co.y -= 0.06 * ((-0.55 - zn) / 0.45)
         smooth_shade(leg)
         leg.data.materials.append(mat_sherpa)
-        add_subsurf(leg, 1, 1)
-        add_fluff_displace(leg, f"Tex_LegFluff_{side}", strength=0.030, noise_scale=0.16)
-        add_short_fur_particles(leg, count=500, length=0.034, seed=31 if side == "L" else 32)
+        add_subsurf(leg, 2, 2)
+        add_fluff_displace(leg, f"Tex_LegFluff_{side}", strength=0.026, noise_scale=0.16)
+        add_short_fur_particles(leg, count=600, length=0.032, seed=31 if side == "L" else 32)
         leg.parent = leg_pivot
         legs[side] = leg_pivot
 
-    # ---- Flush Pale Warm Ivory-Cream Oval Face Plate ----
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=44, ring_count=28, radius=1.0, location=(0.0, -0.535, 0.30))
+    # ---- Flush Pale Warm Ivory-Cream Rounded-Squircle Face Plate (inside UPPER head!) ----
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=44, ring_count=28, radius=1.0, location=(0.0, -0.455, 0.52))
     face = bpy.context.active_object
     face.name = "FacePlate"
     link_only(face, col_face)
     for v in face.data.vertices:
         x, y, z = v.co
-        # Wide rounded-egg oval face panel matching real plushie!
-        w_mod = 1.0 + 0.06 * (-z)
-        x *= 0.44 * w_mod
+        # Plump rounded oval/squircle face matching v4 (taller, softer proportions!)
+        x *= 0.39 * (1.0 + 0.04 * (-z))
         z *= 0.31
-        y *= 0.145
+        y *= 0.165
         v.co = (x, y, z)
     smooth_shade(face)
     face.data.materials.append(mat_face)
@@ -456,10 +471,10 @@ def build_jolly():
 
     # Ultra-subtle faint cheeks (barely-there warmth matching v4!)
     for side, sgn in (("L", -1.0), ("R", 1.0)):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, radius=1.0, location=(sgn * 0.265, -0.655, 0.235))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, radius=1.0, location=(sgn * 0.235, -0.595, 0.455))
         cheek = bpy.context.active_object
         cheek.name = f"Cheek_{side}"
-        cheek.scale = (0.054, 0.012, 0.032)
+        cheek.scale = (0.046, 0.011, 0.028)
         smooth_shade(cheek)
         cheek.data.materials.append(mat_blush)
         cheek.parent = pivot
@@ -468,10 +483,10 @@ def build_jolly():
     # ---- Tiny Widely Spaced Matte Black Dot Eyes (Default IDLE/OPEN) ----
     eyes_open = []
     for side, sgn in (("L", -1.0), ("R", 1.0)):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=16, radius=0.041, location=(sgn * 0.205, -0.668, 0.325))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=16, radius=0.036, location=(sgn * 0.185, -0.608, 0.545))
         eye = bpy.context.active_object
         eye.name = f"EyeDot_{side}"
-        eye.scale = (1.0, 0.55, 1.05)
+        eye.scale = (1.0, 0.55, 1.04)
         smooth_shade(eye)
         eye.data.materials.append(mat_eye)
         eye.parent = pivot
@@ -480,8 +495,8 @@ def build_jolly():
 
     # Delicate tiny centered U-smile (shared by open + closed states!)
     smile_default = create_curved_arc_mesh(
-        "Mouth_Smile", radius=0.062, tube_r=0.012, arc_angle_deg=118.0,
-        location=(0.0, -0.684, 0.238), rotation_euler=(0.0, 0.0, 0.0),
+        "Mouth_Smile", radius=0.056, tube_r=0.011, arc_angle_deg=116.0,
+        location=(0.0, -0.625, 0.460), rotation_euler=(0.0, 0.0, 0.0),
         mat=mat_mouth, col=col_face,
     )
     smile_default.parent = pivot
@@ -489,8 +504,8 @@ def build_jolly():
     # ---- Closed Smiling Arc Eyes (LOUNGE / SLEEP / BLINK) ----
     for side, sgn in (("L", -1.0), ("R", 1.0)):
         arc = create_curved_arc_mesh(
-            f"EyeArc_{side}", radius=0.054, tube_r=0.012, arc_angle_deg=126.0,
-            location=(sgn * 0.205, -0.675, 0.312), rotation_euler=(0.0, 0.0, 0.0),
+            f"EyeArc_{side}", radius=0.048, tube_r=0.011, arc_angle_deg=124.0,
+            location=(sgn * 0.185, -0.616, 0.532), rotation_euler=(0.0, 0.0, 0.0),
             mat=mat_mouth, col=col_expr_closed,
         )
         arc.parent = pivot
@@ -498,12 +513,12 @@ def build_jolly():
     # ---- Happy Laughing Eyes (^ ^) + Open Smile ----
     for side, sgn in (("L", -1.0), ("R", 1.0)):
         arc = create_curved_arc_mesh(
-            f"EyeHappy_{side}", radius=0.052, tube_r=0.013, arc_angle_deg=132.0,
-            location=(sgn * 0.205, -0.675, 0.342), rotation_euler=(0.0, math.pi, 0.0),
+            f"EyeHappy_{side}", radius=0.048, tube_r=0.012, arc_angle_deg=130.0,
+            location=(sgn * 0.185, -0.616, 0.562), rotation_euler=(0.0, math.pi, 0.0),
             mat=mat_mouth, col=col_expr_happy,
         )
         arc.parent = pivot
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=1.0, location=(0.0, -0.678, 0.244))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=1.0, location=(0.0, -0.618, 0.466))
     mouth_h = bpy.context.active_object
     mouth_h.name = "Mouth_HappyOpen"
     mouth_h.scale = (0.072, 0.018, 0.055)
@@ -519,13 +534,13 @@ def build_jolly():
     # Modular Outfits / Props (matching v4 + real giant plushie!)
     # -----------------------------------------------------------------------
 
-    # 1. Pastel Pink Round Sunglasses (COOL — sized cleanly so the cute smile shows below!)
+    # 1. Pastel Pink Round Sunglasses (COOL — aligned to new higher head position!)
     mat_sg_frame = make_simple_material("Mat_SG_Pink", (0.94, 0.56, 0.68), roughness=0.32, specular=0.45)
     mat_sg_lens = make_simple_material("Mat_SG_Lens", (0.06, 0.04, 0.06), roughness=0.12, specular=0.80)
     for side, sgn in (("L", -1.0), ("R", 1.0)):
         bpy.ops.mesh.primitive_torus_add(
-            major_radius=0.128, minor_radius=0.028, major_segments=32, minor_segments=14,
-            location=(sgn * 0.205, -0.715, 0.365), rotation=(math.pi * 0.5, 0.0, sgn * -0.05),
+            major_radius=0.118, minor_radius=0.026, major_segments=32, minor_segments=14,
+            location=(sgn * 0.185, -0.655, 0.565), rotation=(math.pi * 0.5, 0.0, sgn * -0.05),
         )
         rim = bpy.context.active_object
         rim.name = f"SG_Rim_{side}"
@@ -534,7 +549,7 @@ def build_jolly():
         rim.parent = pivot
         link_only(rim, col_sunglasses)
 
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=0.118, location=(sgn * 0.205, -0.708, 0.365))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=0.108, location=(sgn * 0.185, -0.648, 0.565))
         lens = bpy.context.active_object
         lens.name = f"SG_Lens_{side}"
         lens.scale = (1.0, 0.16, 1.0)
@@ -544,56 +559,55 @@ def build_jolly():
         lens.parent = pivot
         link_only(lens, col_sunglasses)
 
-        # Temple arms
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sgn * 0.38, -0.50, 0.37))
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sgn * 0.34, -0.46, 0.57))
         arm = bpy.context.active_object
         arm.name = f"SG_Temple_{side}"
-        arm.scale = (0.028, 0.24, 0.026)
-        arm.rotation_euler = (0.0, 0.0, sgn * -0.24)
+        arm.scale = (0.026, 0.22, 0.024)
+        arm.rotation_euler = (0.0, 0.0, sgn * -0.22)
         smooth_shade(arm)
         arm.data.materials.append(mat_sg_frame)
         arm.parent = pivot
         link_only(arm, col_sunglasses)
 
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -0.728, 0.375))
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -0.668, 0.575))
     bridge = bpy.context.active_object
     bridge.name = "SG_Bridge"
-    bridge.scale = (0.08, 0.028, 0.028)
+    bridge.scale = (0.08, 0.026, 0.026)
     smooth_shade(bridge)
     bridge.data.materials.append(mat_sg_frame)
     bridge.parent = pivot
     link_only(bridge, col_sunglasses)
 
-    # 2. Lavender Floppy Nightcap (SLEEP)
-    mat_cap = make_simple_material("Mat_Nightcap", (0.64, 0.54, 0.84), roughness=0.90, sheen=0.85, bump_scale=38.0)
+    # 2. Lavender Floppy Nightcap (SLEEP) — shifted up onto rounded head!
+    mat_cap = make_simple_material("Mat_Nightcap", (0.66, 0.56, 0.86), roughness=0.90, sheen=0.85, bump_scale=38.0)
     mat_pom = make_simple_material("Mat_Pom", (0.96, 0.93, 0.89), roughness=0.95, sheen=1.0, bump_scale=28.0)
     bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.58, minor_radius=0.11, major_segments=36, minor_segments=16,
-        location=(0.02, -0.02, 0.62), rotation=(-0.18, 0.14, 0.0),
+        major_radius=0.56, minor_radius=0.105, major_segments=36, minor_segments=16,
+        location=(0.01, -0.02, 0.82), rotation=(-0.16, 0.14, 0.0),
     )
     brim = bpy.context.active_object
     brim.name = "Nightcap_Brim"
-    brim.scale = (1.10, 1.0, 1.0)
+    brim.scale = (1.06, 0.96, 1.0)
     smooth_shade(brim)
     brim.data.materials.append(mat_cap)
     brim.parent = pivot
     link_only(brim, col_nightcap)
 
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=0.60, location=(0.05, 0.04, 0.72))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=0.57, location=(0.04, 0.04, 0.91))
     cap_base = bpy.context.active_object
     cap_base.name = "Nightcap_Base"
     for v in cap_base.data.vertices:
         if v.co.z < -0.10:
             v.co.z = -0.10
         else:
-            v.co.z *= 0.88
+            v.co.z *= 0.84
             v.co.x += 0.28 * (max(0.0, v.co.z) ** 1.3)
     smooth_shade(cap_base)
     cap_base.data.materials.append(mat_cap)
     cap_base.parent = pivot
     link_only(cap_base, col_nightcap)
 
-    bpy.ops.mesh.primitive_cone_add(vertices=32, radius1=0.40, radius2=0.09, depth=0.72, location=(0.46, 0.04, 0.86))
+    bpy.ops.mesh.primitive_cone_add(vertices=32, radius1=0.38, radius2=0.08, depth=0.68, location=(0.44, 0.04, 1.03))
     cone = bpy.context.active_object
     cone.name = "Nightcap_Cone"
     cone.rotation_euler = (-0.12, 1.15, 0.0)
@@ -603,7 +617,7 @@ def build_jolly():
     cone.parent = pivot
     link_only(cone, col_nightcap)
 
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=14, radius=0.165, location=(0.82, 0.08, 0.72))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=14, radius=0.155, location=(0.78, 0.08, 0.89))
     pom = bpy.context.active_object
     pom.name = "Nightcap_Pom"
     smooth_shade(pom)
@@ -628,32 +642,32 @@ def build_jolly():
 
     for side, sgn in (("L", -1.0), ("R", 1.0)):
         bpy.ops.mesh.primitive_torus_add(
-            major_radius=0.46, minor_radius=0.056, major_segments=32, minor_segments=12,
-            location=(sgn * 0.43, 0.24, 0.02), rotation=(0.0, math.pi * 0.5, sgn * -0.12),
+            major_radius=0.38, minor_radius=0.052, major_segments=32, minor_segments=12,
+            location=(sgn * 0.44, 0.32, 0.02), rotation=(0.0, math.pi * 0.5, sgn * -0.10),
         )
         strap = bpy.context.active_object
         strap.name = f"Backpack_Strap_{side}"
-        strap.scale = (0.90, 1.08, 1.0)
+        strap.scale = (0.86, 0.92, 1.0)
         smooth_shade(strap)
         strap.data.materials.append(mat_pack)
         strap.parent = pivot
         link_only(strap, col_backpack)
 
-    # 4. Striped Red & Cream Knit Beanie + Scarf
+    # 4. Striped Red & Cream Knit Beanie + Scarf (positioned cleanly for taller v4 head!)
     mat_knit = make_striped_knit_material("Mat_KnitStriped", (0.64, 0.13, 0.11), (0.93, 0.87, 0.76), stripes=3.2)
     bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.58, minor_radius=0.118, major_segments=36, minor_segments=14,
-        location=(0.0, -0.02, 0.62), rotation=(-0.15, 0.0, 0.0),
+        major_radius=0.56, minor_radius=0.115, major_segments=36, minor_segments=14,
+        location=(0.0, -0.02, 0.84), rotation=(-0.15, 0.0, 0.0),
     )
     hat_brim = bpy.context.active_object
     hat_brim.name = "Beanie_Brim"
-    hat_brim.scale = (1.10, 0.98, 1.0)
+    hat_brim.scale = (1.06, 0.96, 1.0)
     smooth_shade(hat_brim)
     hat_brim.data.materials.append(mat_knit)
     hat_brim.parent = pivot
     link_only(hat_brim, col_beanie)
 
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=0.60, location=(0.0, 0.01, 0.66))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=0.58, location=(0.0, 0.01, 0.88))
     hat_top = bpy.context.active_object
     hat_top.name = "Beanie_Top"
     for v in hat_top.data.vertices:
@@ -666,7 +680,7 @@ def build_jolly():
     hat_top.parent = pivot
     link_only(hat_top, col_beanie)
 
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=14, radius=0.145, location=(0.0, 0.01, 1.18))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=14, radius=0.145, location=(0.0, 0.01, 1.38))
     bpom = bpy.context.active_object
     bpom.name = "Beanie_Pom"
     smooth_shade(bpom)
@@ -676,18 +690,18 @@ def build_jolly():
     link_only(bpom, col_beanie)
 
     bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.72, minor_radius=0.12, major_segments=36, minor_segments=14,
-        location=(0.0, -0.04, 0.02), rotation=(0.14, 0.0, 0.0),
+        major_radius=0.61, minor_radius=0.108, major_segments=36, minor_segments=14,
+        location=(0.0, -0.04, 0.16), rotation=(0.14, 0.0, 0.0),
     )
     scarf = bpy.context.active_object
     scarf.name = "Scarf_Wrap"
-    scarf.scale = (1.10, 1.0, 0.86)
+    scarf.scale = (1.12, 0.98, 0.88)
     smooth_shade(scarf)
     scarf.data.materials.append(mat_knit)
     scarf.parent = pivot
     link_only(scarf, col_beanie)
 
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.24, -0.82, -0.26))
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.24, -0.74, -0.14))
     tail = bpy.context.active_object
     tail.name = "Scarf_Tail"
     tail.scale = (0.14, 0.06, 0.30)
@@ -700,16 +714,16 @@ def build_jolly():
     tail.parent = pivot
     link_only(tail, col_beanie)
 
-    # 5. Yellow Raincoat (cozy outer poncho shell + hood brim!)
-    mat_rain = make_simple_material("Mat_Raincoat", (0.96, 0.78, 0.14), roughness=0.36, specular=0.45)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=36, radius=0.92, depth=0.78, location=(0.0, -0.02, -0.22))
+    # 5. Yellow Raincoat (full wrap-around coat + cozy hood framing face!)
+    mat_rain = make_simple_material("Mat_Raincoat", (0.96, 0.78, 0.14), roughness=0.34, specular=0.45)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=40, radius=0.82, depth=0.92, location=(0.0, 0.0, -0.26))
     coat = bpy.context.active_object
     coat.name = "Raincoat_Body"
     for v in coat.data.vertices:
-        t = (v.co.z + 0.39) / 0.78
+        t = (v.co.z + 0.46) / 0.92
         sc = 1.06 - 0.14 * t
         v.co.x *= sc
-        v.co.y *= sc * 0.88
+        v.co.y *= sc * 0.90
     smooth_shade(coat)
     coat.data.materials.append(mat_rain)
     add_subsurf(coat, 1, 1)
@@ -717,26 +731,26 @@ def build_jolly():
     link_only(coat, col_raincoat)
 
     bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.58, minor_radius=0.14, major_segments=32, minor_segments=14,
-        location=(0.0, -0.08, 0.44), rotation=(1.22, 0.0, 0.0),
+        major_radius=0.52, minor_radius=0.14, major_segments=36, minor_segments=16,
+        location=(0.0, -0.06, 0.62), rotation=(1.28, 0.0, 0.0),
     )
     hood = bpy.context.active_object
     hood.name = "Raincoat_Hood"
-    hood.scale = (1.16, 1.0, 1.05)
+    hood.scale = (1.16, 1.02, 1.10)
     smooth_shade(hood)
     hood.data.materials.append(mat_rain)
     hood.parent = pivot
     link_only(hood, col_raincoat)
 
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=28, ring_count=16, radius=0.72, location=(0.0, 0.10, 0.38))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=18, radius=0.72, location=(0.0, 0.06, 0.56))
     hood_back = bpy.context.active_object
     hood_back.name = "Raincoat_HoodBack"
     for v in hood_back.data.vertices:
         if v.co.y < -0.18:
             v.co.y = -0.18
-        v.co.x *= 1.04
+        v.co.x *= 1.02
         v.co.y *= 0.90
-        v.co.z *= 0.92
+        v.co.z *= 0.96
     smooth_shade(hood_back)
     hood_back.data.materials.append(mat_rain)
     hood_back.parent = pivot
